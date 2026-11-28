@@ -45,6 +45,7 @@ func main() {
 		&models.User{},
 		&models.Article{},
 		&models.ArticleImage{},
+		&models.ArticleVersion{},
 	)
 
 	if err != nil {
@@ -72,6 +73,7 @@ func main() {
 			AllowMethods: []string{
 				"GET",
 				"POST",
+				"PUT",
 				"DELETE",
 				"OPTIONS",
 			},
@@ -91,6 +93,7 @@ func main() {
 
 	// Logowanie i rejestracja
 	r.POST("/login", handler.Login)
+	r.POST("/logout", handler.Logout)
 	r.POST("/register", handler.Register)
 
 	// Endpointy artykulow
@@ -99,6 +102,10 @@ func main() {
 
 		articles.GET("", handler.GetArticles)
 		articles.GET("/:id", handler.GetArticle)
+
+		articles.GET("/:id/versions", middlewares.JWTAuth(), handler.GetArticleVersions)
+		articles.GET("/:id/edit", middlewares.JWTAuth(), handler.GetArticleForEdit)
+		articles.PUT("/:id", middlewares.JWTAuth(), handler.UpdateArticle)
 
 		articles.POST(
 			"",

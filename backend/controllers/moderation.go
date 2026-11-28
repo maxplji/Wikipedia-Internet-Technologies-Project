@@ -10,6 +10,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 )
 
 // Sprawdza w bazie, czy zalogowany użytkownik jest administratorem.
@@ -166,25 +167,53 @@ func (h *DBS) UpdateArticle(c *gin.Context) {
 		return
 	}
 
-	result := h.DB.
-		Model(&models.Article{}).
-		Where("id = ? AND author_id = ?", id, c.GetUint64("userID")).
-		Updates(map[string]any{
-			"title":   input.Title,
-			"content": input.Content,
-			"status":  "pending",
-		})
+	err := h.DB.Transaction(func(tx *gorm.DB) error {
+		var article models.Article
 
-	if result.Error != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{
-			"error": "Nie udalo sie zapisac edycji",
+		// Blokada porzadkuje dwie edycje zapisane w tym samym czasie.
+		err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).
+			Where("author_id = ?", c.GetUint64("userID")).
+			First(&article, id).Error
+		if err != nil {
+			return err
+		}
+
+		// Starszy artykul dostaje pierwsza kopie przed zmiana tresci.
+		var count int64
+		if err := tx.Model(&models.ArticleVersion{}).
+			Where("article_id = ?", article.ID).
+			Count(&count).Error; err != nil {
+			return err
+		}
+		if count == 0 {
+			if err := saveArticleVersion(tx, article, article.AuthorID); err != nil {
+				return err
+			}
+		}
+
+		article.Title = input.Title
+		article.Content = input.Content
+
+		if err := tx.Model(&article).Updates(map[string]any{
+			"title":   article.Title,
+			"content": article.Content,
+			"status":  "pending",
+		}).Error; err != nil {
+			return err
+		}
+
+		return saveArticleVersion(tx, article, uint(c.GetUint64("userID")))
+	})
+
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		c.JSON(http.StatusNotFound, gin.H{
+			"error": "Nie znaleziono Twojego artykulu",
 		})
 		return
 	}
-
-	if result.RowsAffected == 0 {
-		c.JSON(http.StatusNotFound, gin.H{
-			"error": "Nie znaleziono Twojego artykulu",
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{
+			"error": "Nie udalo sie zapisac edycji",
 		})
 		return
 	}

@@ -144,7 +144,14 @@ func (h *DBS) CreateArticle(c *gin.Context) {
 		Status:   "pending",
 	}
 
-	if err := h.DB.Create(&article).Error; err != nil {
+	err := h.DB.Transaction(func(tx *gorm.DB) error {
+		if err := tx.Create(&article).Error; err != nil {
+			return err
+		}
+		return saveArticleVersion(tx, article, uint(userID))
+	})
+
+	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{
 			"error": "Nie udalo sie utworzyc artykulu",
 		})

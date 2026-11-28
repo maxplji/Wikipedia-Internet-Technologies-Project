@@ -94,6 +94,15 @@ func (h *DBS) Login(c *gin.Context) {
 
 }
 
+func (h *DBS) Logout(c *gin.Context) {
+	c.SetSameSite(http.SameSiteLaxMode)
+	c.SetCookie("Authorization", "", -1, "/", "", false, true)
+
+	c.JSON(http.StatusOK, gin.H{
+		"message": "Wylogowano",
+	})
+}
+
 func (h *DBS) Register(c *gin.Context) {
 	var input struct {
 		Username string `json:"username" binding:"required,min=3,max=18"`
