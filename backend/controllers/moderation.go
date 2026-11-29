@@ -70,6 +70,28 @@ func (h *DBS) GetPendingArticles(c *gin.Context) {
 	})
 }
 
+// Administrator odczytuje artykul, takze oczekujacy na akceptacje.
+func (h *DBS) GetArticleForAdmin(c *gin.Context) {
+	id, ok := getArticleID(c)
+	if !ok {
+		return
+	}
+
+	var article models.Article
+	err := h.DB.First(&article, id).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		c.JSON(http.StatusNotFound, gin.H{"error": "Artykul nie istnieje"})
+		return
+	}
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Blad bazy danych"})
+		return
+	}
+
+	c.Header("Cache-Control", "no-store")
+	c.JSON(http.StatusOK, gin.H{"article": article})
+}
+
 // Administrator zatwierdza artykuł lub jego edycję.
 func (h *DBS) ApproveArticle(c *gin.Context) {
 	id, ok := getArticleID(c)

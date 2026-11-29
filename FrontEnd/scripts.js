@@ -939,15 +939,36 @@ function dodajZdjecie() {
 let wyswietlanyArtykulID = null;
 let historiaDostepna = false;
 
+// Publiczne pliki frontendu dostępne w widoku źródła.
+const plikiZrodlowe = [
+    "main_page.html", "account_login.html", "account_creation.html",
+    "tworzenie_artykulu.html", "kategorie.html", "kontakt.html",
+    "ostatnie_zmiany.html", "o_dynamopedii.html", "polityka.html",
+    "pomoc_jak_zaczac.html", "zasady_pisania_artykulow.html",
+    "header.html", "navbar.html", "footer.html", "style_program.css", "scripts.js"
+];
+
 function uzupelnijWyszukiwarke() {
     const pole = document.querySelector('.wyszukiwarka input[name="q"]');
     if (pole) pole.value = new URLSearchParams(window.location.search).get("q") || "";
 }
 
 function ustawLinkCzytaj() {
+    const parametry = new URLSearchParams(window.location.search);
+    const aktualnyPlik = (window.location.pathname || "/main_page.html").split("/").pop() || "main_page.html";
+    const plikZrodla = parametry.get("zrodlo") || aktualnyPlik;
     const link = document.querySelector(".navbar .od-prawej a");
     if (link && wyswietlanyArtykulID) {
         link.href = "main_page.html?id=" + encodeURIComponent(wyswietlanyArtykulID);
+    } else if (link) {
+        link.href = plikiZrodlowe.includes(plikZrodla) && plikZrodla.endsWith(".html")
+            ? plikZrodla : "main_page.html";
+    }
+    const linkZrodla = document.getElementById("link-zrodla");
+    if (linkZrodla) {
+        linkZrodla.href = wyswietlanyArtykulID
+            ? "main_page.html?zrodlo=artykul&id=" + encodeURIComponent(wyswietlanyArtykulID)
+            : "main_page.html?zrodlo=" + encodeURIComponent(plikZrodla);
     }
     const historia = document.getElementById("historia-artykulu");
     const linkHistorii = document.getElementById("link-historii");
@@ -964,7 +985,9 @@ async function pobierzDaneArtykulow(endpoint) {
     });
     const dane = await odpowiedz.json();
     if (!odpowiedz.ok) {
-        throw new Error(dane.error || "Nie udało się pobrać artykułów.");
+        const blad = new Error(dane.error || "Nie udało się pobrać artykułów.");
+        blad.status = odpowiedz.status;
+        throw blad;
     }
     return dane;
 }
@@ -984,7 +1007,10 @@ function przyciskiWlasnegoArtykulu(artykul) {
     const historia = document.createElement("a");
     historia.href = "main_page.html?historia=" + encodeURIComponent(artykul.id);
     historia.textContent = "Historia";
-    przyciski.append(edytuj, historia, usun, komunikat);
+    const zrodlo = document.createElement("a");
+    zrodlo.href = "main_page.html?zrodlo=artykul&id=" + encodeURIComponent(artykul.id);
+    zrodlo.textContent = "Kod źródłowy";
+    przyciski.append(edytuj, historia, zrodlo, usun, komunikat);
     return przyciski;
 }
 
@@ -1080,7 +1106,7 @@ async function zaakceptujArtykul(artykul, przycisk, komunikat) {
 
 async function wczytajArtykulyDoAkceptacji(glowna) {
     const sekcja = document.createElement("section");
-    sekcja.className = "sekcja-glowna";
+    sekcja.className = "sekcja-glowna panel-akceptacji";
     const naglowek = document.createElement("h1");
     naglowek.textContent = "Artykuły do akceptacji";
     const komunikat = document.createElement("p");
@@ -1123,7 +1149,10 @@ async function wczytajArtykulyDoAkceptacji(glowna) {
             const historia = document.createElement("a");
             historia.href = "main_page.html?historia=" + encodeURIComponent(artykul.id);
             historia.textContent = "Historia";
-            przyciski.append(historia, przycisk, wynik);
+            const zrodlo = document.createElement("a");
+            zrodlo.href = "main_page.html?zrodlo=artykul&id=" + encodeURIComponent(artykul.id);
+            zrodlo.textContent = "Kod źródłowy";
+            przyciski.append(historia, zrodlo, przycisk, wynik);
             podglad.append(tytul, autor, przygotujTrescArtykulu(artykul), przyciski);
             sekcja.appendChild(podglad);
         });
@@ -1182,11 +1211,96 @@ async function wczytajHistorieArtykulu(glowna, id) {
     }
 }
 
+async function pobierzArtykulDoZrodla(id) {
+    try {
+        return (await pobierzDaneArtykulow("/articles/" + id)).article;
+    } catch (blad) {
+        if (blad.status !== 404) throw blad;
+        await sprawdzenieSesji;
+        if (!zalogowanyUzytkownik) throw blad;
+    }
+    // Oczekujący artykuł może obejrzeć jego autor albo administrator.
+    const endpoint = zalogowanyUzytkownik.is_admin
+        ? "/admin/articles/" + id : "/articles/" + id + "/edit";
+    return (await pobierzDaneArtykulow(endpoint)).article;
+}
+
+async function wczytajKodZrodlowy(glowna, parametry) {
+    const sekcja = document.createElement("section");
+    const naglowek = document.createElement("h1");
+    naglowek.textContent = "Kod źródłowy";
+    const komunikat = document.createElement("p");
+    komunikat.setAttribute("role", "status");
+    komunikat.textContent = "Ładowanie…";
+    sekcja.append(naglowek, komunikat);
+    glowna.replaceChildren(sekcja);
+    document.title = "Kod źródłowy — Dynamopedia";
+
+    try {
+        const plik = parametry.get("zrodlo");
+        let kod;
+        if (plik === "artykul") {
+            const id = parametry.get("id") || "";
+            if (!/^[1-9]\d*$/.test(id)) throw new Error("Nieprawidłowe ID artykułu.");
+            const artykul = await pobierzArtykulDoZrodla(id);
+            await sprawdzenieSesji;
+            wyswietlanyArtykulID = artykul.id;
+            historiaDostepna = Boolean(zalogowanyUzytkownik &&
+                (zalogowanyUzytkownik.id === artykul.author_id || zalogowanyUzytkownik.is_admin));
+            naglowek.textContent = "Kod źródłowy: " + artykul.title;
+            kod = artykul.content;
+            komunikat.textContent = "Treść zapisana w bazie, ze znacznikami formatowania, linków i zdjęć. Możesz ją zaznaczyć i skopiować.";
+        } else {
+            if (!plikiZrodlowe.includes(plik)) throw new Error("Nieznany plik źródłowy.");
+            const odpowiedz = await fetch(plik, { cache: "no-store" });
+            if (!odpowiedz.ok) throw new Error("Nie udało się pobrać pliku źródłowego.");
+            kod = await odpowiedz.text();
+            naglowek.textContent = "Kod źródłowy: " + plik;
+            komunikat.textContent = "Zawartość pliku strony. Wspólne fragmenty HTML, CSS i JavaScript znajdziesz na liście poniżej.";
+        }
+
+        // Wartość pola jest zwykłym tekstem, więc kod nie zostanie wykonany.
+        const pole = document.createElement("textarea");
+        pole.className = "kod-zrodlowy";
+        pole.readOnly = true;
+        pole.spellcheck = false;
+        pole.setAttribute("aria-label", naglowek.textContent);
+        pole.value = kod;
+        sekcja.appendChild(pole);
+        document.title = naglowek.textContent + " — Dynamopedia";
+        ustawLinkCzytaj();
+    } catch (blad) {
+        komunikat.textContent = blad instanceof TypeError
+            ? "Nie udało się połączyć z serwerem. Spróbuj ponownie później."
+            : blad.message;
+    }
+
+    const pozostalePliki = document.createElement("details");
+    const opis = document.createElement("summary");
+    opis.textContent = "Pozostałe pliki stron, CSS i JavaScript";
+    const lista = document.createElement("ul");
+    lista.className = "lista-artykulow";
+    plikiZrodlowe.forEach(plik => {
+        const element = document.createElement("li");
+        const link = document.createElement("a");
+        link.href = "main_page.html?zrodlo=" + encodeURIComponent(plik);
+        link.textContent = plik;
+        element.appendChild(link);
+        lista.appendChild(element);
+    });
+    pozostalePliki.append(opis, lista);
+    sekcja.appendChild(pozostalePliki);
+}
+
 async function wczytajListeLubArtykul() {
     const glowna = document.querySelector("main.strona-glowna");
     if (!glowna) return;
 
     const parametry = new URLSearchParams(window.location.search);
+    if (parametry.has("zrodlo")) {
+        await wczytajKodZrodlowy(glowna, parametry);
+        return;
+    }
     if (parametry.has("historia")) {
         await wczytajHistorieArtykulu(glowna, parametry.get("historia"));
         return;
@@ -1272,6 +1386,71 @@ async function wczytajListeLubArtykul() {
     }
 }
 
+async function wczytajOstatnieZmiany() {
+    if (!document.getElementById("ostatnie-zmiany")) return;
+    const komunikat = document.getElementById("komunikat-zmian");
+    const lista = document.getElementById("lista-zmian");
+    const strony = document.getElementById("strony-zmian");
+    lista.replaceChildren();
+    strony.replaceChildren();
+
+    try {
+        const numer = new URLSearchParams(window.location.search).get("page") || "1";
+        const page = Number(numer);
+        if (!/^[1-9]\d*$/.test(numer) || !Number.isSafeInteger(page) || page > 4294967295) {
+            throw new Error("Nieprawidłowy numer strony.");
+        }
+        await sprawdzenieSesji;
+        const admin = Boolean(zalogowanyUzytkownik?.is_admin);
+        const endpoint = admin ? "/admin/recent-changes" : "/recent-changes";
+        const dane = await pobierzDaneArtykulow(endpoint + "?page=" + page);
+        const zmiany = dane.changes || [];
+        komunikat.textContent = zmiany.length
+            ? "Utworzenia i zapisane edycje artykułów, od najnowszej zmiany. " +
+              (admin ? "Widoczne są także artykuły oczekujące na akceptację." : "Lista dotyczy opublikowanych artykułów.")
+            : "Brak zmian na tej stronie.";
+
+        zmiany.forEach(zmiana => {
+            const element = document.createElement("li");
+            const opis = document.createElement("span");
+            const data = new Date(zmiana.created_at);
+            const kiedy = Number.isNaN(data.getTime()) ? "Data nieznana" : data.toLocaleString("pl-PL");
+            const kto = zmiana.username || "Użytkownik nr " + zmiana.editor_id;
+            const co = zmiana.kind === "created" ? "Utworzono artykuł" : "Zapisano edycję";
+            opis.textContent = `${kiedy} — ${kto} — ${co}: `;
+            const link = document.createElement("a");
+            link.href = zmiana.status === "published"
+                ? "main_page.html?id=" + encodeURIComponent(zmiana.article_id)
+                : "main_page.html?moderacja=1";
+            link.textContent = zmiana.title;
+            element.append(opis, link);
+            if (zmiana.status !== "published") {
+                const status = document.createElement("span");
+                status.textContent = " — oczekuje na akceptację";
+                element.appendChild(status);
+            }
+            lista.appendChild(element);
+        });
+
+        if (page > 1) {
+            const poprzednia = document.createElement("a");
+            poprzednia.href = "ostatnie_zmiany.html?page=" + (page-1);
+            poprzednia.textContent = "Nowsze zmiany";
+            strony.appendChild(poprzednia);
+        }
+        if (dane.has_more) {
+            const nastepna = document.createElement("a");
+            nastepna.href = "ostatnie_zmiany.html?page=" + (page+1);
+            nastepna.textContent = "Starsze zmiany";
+            strony.appendChild(nastepna);
+        }
+    } catch (blad) {
+        komunikat.textContent = blad instanceof TypeError
+            ? "Nie udało się połączyć z backendem. Spróbuj ponownie później."
+            : blad.message;
+    }
+}
+
 /* =========================================================
    13. INICJALIZACJA STRONY
 ========================================================= */
@@ -1280,6 +1459,7 @@ document.addEventListener("DOMContentLoaded", function () {
     zastosujUstawieniaWygladu();
     aktualizujPodglad();
     uzupelnijWyszukiwarke();
+    ustawLinkCzytaj();
 
     // Naglowek jest pobierany osobno i moze pojawic sie po sprawdzeniu sesji.
     const naglowek = document.getElementById("naglowek");
@@ -1292,6 +1472,7 @@ document.addEventListener("DOMContentLoaded", function () {
 
     sprawdzenieSesji = pobierzSesje().catch(() => {});
     wczytajListeLubArtykul();
+    wczytajOstatnieZmiany();
 
     const navbar = document.getElementById("navbar");
     if (navbar) {

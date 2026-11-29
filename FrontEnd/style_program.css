@@ -1341,6 +1341,31 @@ body.tryb-ciemny {
     line-height: 1.7;
 }
 
+.panel-akceptacji,
+.panel-akceptacji > details {
+    border-bottom: none;
+}
+
+.kod-zrodlowy {
+    display: block;
+    width: 100%;
+    min-height: 400px;
+    margin: 20px 0;
+    padding: 15px;
+    resize: vertical;
+    border: 1px solid var(--kolor-ramki);
+    background-color: var(--kolor-tla-jasnego);
+    color: var(--kolor-tekstu);
+    font-family: monospace;
+    line-height: 1.5;
+}
+
+.tryb-ciemny .kod-zrodlowy {
+    border-color: var(--ciemna-ramka);
+    background-color: var(--ciemne-tlo);
+    color: var(--ciemny-tekst);
+}
+
 .link-kategorie {
     display: inline-flex;
     align-items: center;

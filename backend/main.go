@@ -96,6 +96,7 @@ func main() {
 	r.POST("/logout", handler.Logout)
 	r.POST("/register", handler.Register)
 	r.GET("/me", middlewares.JWTAuth(), handler.CurrentUser)
+	r.GET("/recent-changes", handler.GetRecentChanges)
 
 	// Endpointy artykulow
 	articles := r.Group("/articles")
@@ -131,7 +132,9 @@ func main() {
 	// Akceptacja artykulow przez administratora
 	admin := r.Group("/admin", middlewares.JWTAuth(), handler.RequireAdmin())
 	{
+		admin.GET("/recent-changes", handler.GetAdminRecentChanges)
 		admin.GET("/articles/pending", handler.GetPendingArticles)
+		admin.GET("/articles/:id", handler.GetArticleForAdmin)
 		admin.POST("/articles/:id/approve", handler.ApproveArticle)
 	}
 
