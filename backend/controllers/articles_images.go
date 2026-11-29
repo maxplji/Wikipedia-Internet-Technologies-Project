@@ -59,31 +59,13 @@ func (h *DBS) UploadArticleImages(c *gin.Context) {
 		return
 	}
 
+	defer form.RemoveAll()
+
 	files := form.File["images"]
 
 	if len(files) == 0 || len(files) > 5 {
 		c.JSON(http.StatusBadRequest, gin.H{
 			"error": "Wyslij od 1 do 5 zdjec",
-		})
-		return
-	}
-
-	var count int64
-
-	err = h.DB.Model(&models.ArticleImage{}).
-		Where("article_id = ?", article.ID).
-		Count(&count).Error
-
-	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{
-			"error": "Blad bazy danych",
-		})
-		return
-	}
-
-	if count+int64(len(files)) > 10 {
-		c.JSON(http.StatusBadRequest, gin.H{
-			"error": "Artykul moze miec maksymalnie 10 zdjec",
 		})
 		return
 	}
@@ -159,6 +141,8 @@ func (h *DBS) UploadArticleImages(c *gin.Context) {
 		filename := hex.EncodeToString(randomBytes) + extension
 		destination := filepath.Join("uploads", filename)
 
+		savedPaths = append(savedPaths, destination)
+
 		if err := c.SaveUploadedFile(file, destination); err != nil {
 			cleanup()
 			c.JSON(http.StatusInternalServerError, gin.H{
@@ -166,8 +150,6 @@ func (h *DBS) UploadArticleImages(c *gin.Context) {
 			})
 			return
 		}
-
-		savedPaths = append(savedPaths, destination)
 
 		images = append(images, models.ArticleImage{
 			ArticleID: article.ID,

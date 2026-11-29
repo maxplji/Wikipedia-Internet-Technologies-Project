@@ -238,6 +238,31 @@ a {
     text-decoration: underline;
 }
 
+.konto button {
+    padding: 0;
+    border: 0;
+    background: transparent;
+    color: var(--kolor-linku);
+    font: inherit;
+    cursor: pointer;
+}
+
+.konto button:hover {
+    text-decoration: underline;
+}
+
+.komunikat-konta {
+    line-height: 1.5;
+    overflow-wrap: anywhere;
+}
+
+.konto button:disabled,
+.przycisk-logowania:disabled,
+.przycisk-rejestracji:disabled {
+    opacity: 0.6;
+    cursor: wait;
+}
+
 
 /* ==================================================
    6. PASEK NAWIGACYJNY

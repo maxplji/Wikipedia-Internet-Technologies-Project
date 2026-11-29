@@ -34,12 +34,15 @@ func (h *DBS) GetArticles(c *gin.Context) {
 	var articles []models.Article
 
 	fraza := strings.TrimSpace(c.Query("q"))
+	dokladnyTytul := strings.TrimSpace(c.Query("title"))
 
 	query := h.DB.
 		Preload("Images").
 		Where("status = ?", "published")
 
-	if fraza != "" {
+	if dokladnyTytul != "" {
+		query = query.Where("LOWER(title) = LOWER(?)", dokladnyTytul)
+	} else if fraza != "" {
 		query = query.Where("title ILIKE ?", "%"+fraza+"%")
 	}
 
@@ -58,6 +61,27 @@ func (h *DBS) GetArticles(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{
 		"articles": articles,
 	})
+}
+
+// GET /articles/mine - wlasne artykuly, takze oczekujace na akceptacje.
+func (h *DBS) GetMyArticles(c *gin.Context) {
+	var articles []models.Article
+
+	err := h.DB.
+		Where("author_id = ?", c.GetUint64("userID")).
+		Order("id DESC").
+		Limit(100).
+		Find(&articles).Error
+
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{
+			"error": "Nie udalo sie pobrac Twoich artykulow",
+		})
+		return
+	}
+
+	c.Header("Cache-Control", "no-store")
+	c.JSON(http.StatusOK, gin.H{"articles": articles})
 }
 
 // GET /articles/:id

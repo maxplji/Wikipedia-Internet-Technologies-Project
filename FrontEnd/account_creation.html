@@ -65,7 +65,7 @@
                 </p>
 
                 <!-- rozpoczęcie formularza rejestracji -->
-                <form action="#" method="post">
+                <form id="formularz-rejestracji" action="#" method="post">
 
                     <!-- nazwa użytkownika -->
                     <div class="pole-formularza">
@@ -81,7 +81,7 @@
                             placeholder="Podaj nazwę użytkownika"
                         >
                         <small class="pomoc-formularza">
-                            Ta nazwa będzie widoczna dla innych użytkowników.
+                            Ta nazwa będzie widoczna dla innych użytkowników. Wpisz od 3 do 18 znaków.
                         </small>
                     </div>
 
@@ -96,6 +96,9 @@
                             required
                             placeholder="Podaj hasło"
                         >
+                        <small class="pomoc-formularza">
+                            Co najmniej 15 znaków, maksymalnie 72 bajty.
+                        </small>
                     </div>
 
                     <!-- powtórz hasło -->
@@ -121,6 +124,7 @@
                             id="email"
                             name="email"
                             autocomplete="email"
+                            required
                             placeholder="Podaj e-mail"
                         >
                     </div>
@@ -129,6 +133,7 @@
                         Utwórz konto
                     </button>
 
+                    <p id="komunikat-rejestracji" class="komunikat-konta" role="status"></p>
                 </form>
 
                 <p class="informacja-logowanie">

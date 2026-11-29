@@ -95,12 +95,14 @@ func main() {
 	r.POST("/login", handler.Login)
 	r.POST("/logout", handler.Logout)
 	r.POST("/register", handler.Register)
+	r.GET("/me", middlewares.JWTAuth(), handler.CurrentUser)
 
 	// Endpointy artykulow
 	articles := r.Group("/articles")
 	{
 
 		articles.GET("", handler.GetArticles)
+		articles.GET("/mine", middlewares.JWTAuth(), handler.GetMyArticles)
 		articles.GET("/:id", handler.GetArticle)
 
 		articles.GET("/:id/versions", middlewares.JWTAuth(), handler.GetArticleVersions)

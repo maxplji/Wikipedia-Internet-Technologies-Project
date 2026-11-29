@@ -26,14 +26,14 @@
                 </a>
 
                 <!-- klasa zarządzająca wyszukiwarką -->
-                <div class="wyszukiwarka">
-                    <input type="search" placeholder="Przeszukaj Dynamopedię" title="Przeszukaj Dynamopedię">
+                <form class="wyszukiwarka" action="main_page.html" method="get" role="search">
+                    <input type="search" name="q" placeholder="Przeszukaj Dynamopedię" aria-label="Przeszukaj Dynamopedię" title="Przeszukaj Dynamopedię">
 
                     <!-- dodanie przycisku z lupą -->
-                    <button type="button" aria-label="Szukaj">
+                    <button type="submit" aria-label="Szukaj">
                         <i class="bi bi-search"></i>
                     </button>
-                </div>
+                </form>
 
                 <!-- klasa zarządzająca kontem -->
                 <div class="konto" id="konto-uzytkownika">
@@ -45,9 +45,11 @@
                         Zaloguj się
                     </a>
 
-                    <a id="nick-uzytkownika" href="profil.html" hidden>
-                        MójNick
-                    </a>
+                    <span id="nick-uzytkownika" hidden></span>
+                    <a id="moje-artykuly" href="main_page.html?moje=1" hidden>Moje artykuły</a>
+                    <a id="do-akceptacji" href="main_page.html?moderacja=1" hidden>Do akceptacji</a>
+                    <button id="wyloguj" type="button" hidden>Wyloguj się</button>
+                    <span id="komunikat-konta" role="status" hidden></span>
                 </div>
 
 

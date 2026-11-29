@@ -105,24 +105,157 @@ document.addEventListener("click", function (event) {
    4. INFORMACJE O UŻYTKOWNIKU
 ========================================================= */
 
+const API_URL = `${window.location.protocol}//${window.location.hostname}:3000`;
+
+let zalogowanyUzytkownik = null;
+let sprawdzenieSesji = Promise.resolve();
+
 function pokazZalogowanegoUzytkownika(nick) {
     const przyciskRejestracji = document.getElementById("utworzenie-k");
     const przyciskLogowania = document.getElementById("logowanie-k");
     const nickUzytkownika = document.getElementById("nick-uzytkownika");
+    const przyciskWylogowania = document.getElementById("wyloguj");
+    const mojeArtykuly = document.getElementById("moje-artykuly");
+    const doAkceptacji = document.getElementById("do-akceptacji");
+    const zalogowany = Boolean(nick);
 
-    if (przyciskRejestracji) {
-        przyciskRejestracji.style.display = "none";
-    }
-
-    if (przyciskLogowania) {
-        przyciskLogowania.style.display = "none";
-    }
+    if (przyciskRejestracji) przyciskRejestracji.hidden = zalogowany;
+    if (przyciskLogowania) przyciskLogowania.hidden = zalogowany;
 
     if (nickUzytkownika) {
-        nickUzytkownika.textContent = nick;
-        nickUzytkownika.style.display = "block";
+        nickUzytkownika.textContent = nick || "";
+        nickUzytkownika.hidden = !zalogowany;
     }
+
+    if (przyciskWylogowania) przyciskWylogowania.hidden = !zalogowany;
+    if (mojeArtykuly) mojeArtykuly.hidden = !zalogowany;
+    if (doAkceptacji) doAkceptacji.hidden = !zalogowany || !zalogowanyUzytkownik?.is_admin;
+    ustawLinkCzytaj();
 }
+
+async function pobierzSesje() {
+    const odpowiedz = await fetch(API_URL + "/me", {
+        credentials: "include",
+        cache: "no-store"
+    });
+
+    if (odpowiedz.status === 401) {
+        zalogowanyUzytkownik = null;
+    } else {
+        const dane = await odpowiedz.json();
+        if (!odpowiedz.ok) {
+            throw new Error(dane.error || "Nie udało się sprawdzić konta.");
+        }
+        zalogowanyUzytkownik = dane.user;
+    }
+
+    pokazZalogowanegoUzytkownika(zalogowanyUzytkownik?.username);
+    return zalogowanyUzytkownik;
+}
+
+async function wyslijJSON(endpoint, dane, metoda = "POST") {
+    const odpowiedz = await fetch(API_URL + endpoint, {
+        method: metoda,
+        credentials: "include",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(dane)
+    });
+
+    const wynik = await odpowiedz.json().catch(() => ({}));
+    if (!odpowiedz.ok) {
+        throw new Error(wynik.error || "Nie udało się wykonać operacji.");
+    }
+    return wynik;
+}
+
+window.addEventListener("pageshow", function (event) {
+    if (event.persisted) {
+        sprawdzenieSesji = pobierzSesje().catch(() => {});
+    }
+});
+
+document.addEventListener("submit", async function (event) {
+    const formularz = event.target;
+    if (formularz.id !== "formularz-logowania" &&
+        formularz.id !== "formularz-rejestracji") return;
+
+    event.preventDefault();
+
+    const przycisk = formularz.querySelector('button[type="submit"]');
+    if (przycisk.disabled) return;
+
+    const komunikat = formularz.querySelector('[role="status"]');
+    const dane = new FormData(formularz);
+    const rejestracja = formularz.id === "formularz-rejestracji";
+    const haslo = dane.get("password");
+
+    komunikat.textContent = "";
+    przycisk.disabled = true;
+
+    try {
+        if (rejestracja) {
+            if (haslo !== dane.get("password_confirmation")) {
+                throw new Error("Podane hasła muszą być takie same.");
+            }
+            if (Array.from(haslo).length < 15 ||
+                new TextEncoder().encode(haslo).length > 72) {
+                throw new Error("Hasło musi mieć co najmniej 15 znaków i maksymalnie 72 bajty.");
+            }
+        }
+
+        await sprawdzenieSesji;
+
+        if (rejestracja) {
+            await wyslijJSON("/register", {
+                username: dane.get("username").trim(),
+                email: dane.get("email").trim(),
+                password: haslo
+            });
+            window.location.assign("account_login.html?registered=1");
+        } else {
+            await wyslijJSON("/login", {
+                email: dane.get("email").trim(),
+                password: haslo,
+                remember: dane.has("zapamietaj")
+            });
+            const uzytkownik = await pobierzSesje();
+            if (!uzytkownik) {
+                throw new Error("Nie udało się zapisać sesji. Sprawdź ustawienia ciasteczek i adres backendu.");
+            }
+            window.location.assign("main_page.html");
+        }
+    } catch (error) {
+        komunikat.textContent = error instanceof TypeError
+            ? "Nie można połączyć się z backendem. Sprawdź, czy jest uruchomiony."
+            : error.message;
+    } finally {
+        przycisk.disabled = false;
+    }
+});
+
+document.addEventListener("click", async function (event) {
+    const przycisk = event.target.closest("#wyloguj");
+    if (!przycisk || przycisk.disabled) return;
+
+    const komunikat = document.getElementById("komunikat-konta");
+    komunikat.hidden = true;
+    przycisk.disabled = true;
+
+    try {
+        await sprawdzenieSesji;
+        await wyslijJSON("/logout", {});
+        zalogowanyUzytkownik = null;
+        pokazZalogowanegoUzytkownika(null);
+        window.location.assign("main_page.html");
+    } catch (error) {
+        komunikat.textContent = error instanceof TypeError
+            ? "Nie można połączyć się z backendem."
+            : error.message;
+        komunikat.hidden = false;
+    } finally {
+        przycisk.disabled = false;
+    }
+});
 
 
 /* =========================================================
@@ -131,6 +264,219 @@ function pokazZalogowanegoUzytkownika(nick) {
 
 const obrazyArtykulu = new Map();
 let licznikObrazow = 0;
+
+let zapisywanyArtykulID = null;
+let ostatniZapisArtykulu = null;
+let trwaZapisArtykulu = false;
+
+function odczytajObraz(znacznik) {
+    if (/^\d+$/.test(znacznik)) {
+        return obrazyArtykulu.get(Number(znacznik));
+    }
+
+    try {
+        const pola = znacznik.split("|").map(decodeURIComponent);
+        if (pola.length !== 4) return null;
+        const [adres, opis, podpis, polozenie] = pola;
+        return { adres, opis, podpis, polozenie };
+    } catch {
+        return null;
+    }
+}
+
+// Po uploadzie adres pliku i jego opis staja sie czescia tresci artykulu.
+function zapiszZnacznikiObrazow(tresc) {
+    return tresc.replace(/\[\[OBRAZ:(\d+)\]\]/g, function (znacznik, id) {
+        const obraz = obrazyArtykulu.get(Number(id));
+        if (!obraz) {
+            throw new Error("Nie znaleziono zdjęcia " + id + ". Dodaj je ponownie w edytorze.");
+        }
+        if (obraz.plik) return znacznik;
+
+        const pola = [obraz.adres, obraz.opis || "", obraz.podpis || "", obraz.polozenie || "srodek"];
+        return "[[OBRAZ:" + pola.map(encodeURIComponent).join("|") + "]]";
+    });
+}
+
+function zablokujEdytor(zablokowany) {
+    trwaZapisArtykulu = zablokowany;
+    document.querySelectorAll(".edytor-artykulu input, .edytor-artykulu textarea, .edytor-artykulu button, .edytor-artykulu select")
+        .forEach(pole => { pole.disabled = zablokowany; });
+}
+
+async function zapiszArtykul() {
+    if (trwaZapisArtykulu) return;
+
+    const poleTytulu = document.getElementById("tytul-artykulu");
+    const poleTresci = document.getElementById("tresc-artykulu");
+    const komunikat = document.getElementById("komunikat-artykulu");
+    const etykieta = document.getElementById("etykieta-zapisu");
+    const title = poleTytulu.value.trim();
+    const tresc = poleTresci.value.trim();
+
+    zablokujEdytor(true);
+    etykieta.textContent = "Zapisywanie…";
+    komunikat.textContent = "";
+
+    try {
+        if (new URLSearchParams(window.location.search).get("id") && !zapisywanyArtykulID) {
+            throw new Error("Najpierw wczytaj artykuł. Odśwież stronę, aby ponowić pobieranie.");
+        }
+        if (Array.from(title).length < 3 || Array.from(title).length > 200) {
+            throw new Error("Tytuł musi mieć od 3 do 200 znaków.");
+        }
+        if (!tresc || Array.from(tresc).length > 100000) {
+            throw new Error("Treść musi mieć od 1 do 100000 znaków.");
+        }
+
+        const trescPoczatkowa = zapiszZnacznikiObrazow(tresc);
+        const identyfikatory = new Set(
+            [...tresc.matchAll(/\[\[OBRAZ:(\d+)\]\]/g)].map(wynik => Number(wynik[1]))
+        );
+        const doWyslania = [...identyfikatory]
+            .map(id => obrazyArtykulu.get(id))
+            .filter(obraz => obraz.plik);
+
+        await sprawdzenieSesji;
+        if (!await pobierzSesje()) {
+            throw new Error("Zaloguj się, aby zapisać artykuł.");
+        }
+
+        if (!zapisywanyArtykulID) {
+            const wynik = await wyslijJSON("/articles", {
+                title,
+                content: trescPoczatkowa
+            });
+            zapisywanyArtykulID = wynik.article.id;
+            ostatniZapisArtykulu = { title, content: trescPoczatkowa };
+        } else if (doWyslania.length === 0 &&
+                   ostatniZapisArtykulu?.title === title &&
+                   ostatniZapisArtykulu?.content === trescPoczatkowa) {
+            komunikat.textContent = "Brak nowych zmian do zapisania.";
+            return;
+        }
+
+        // Backend przyjmuje do 5 plikow w jednym zadaniu.
+        for (let start = 0; start < doWyslania.length; start += 5) {
+            const partia = doWyslania.slice(start, start + 5);
+            const formularz = new FormData();
+            partia.forEach(obraz => formularz.append("images", obraz.plik));
+
+            komunikat.textContent = "Wysyłanie zdjęć " +
+                (start + 1) + "–" + (start + partia.length) + " z " + doWyslania.length + "…";
+
+            const odpowiedz = await fetch(API_URL + "/articles/" + zapisywanyArtykulID + "/images", {
+                method: "POST",
+                credentials: "include",
+                body: formularz
+            });
+            const wynik = await odpowiedz.json().catch(() => ({}));
+            if (!odpowiedz.ok) {
+                throw new Error(wynik.error || "Nie udało się wysłać zdjęć.");
+            }
+            if (!Array.isArray(wynik.images) || wynik.images.length !== partia.length) {
+                throw new Error("Backend zwrócił nieprawidłową listę zdjęć.");
+            }
+
+            partia.forEach(function (obraz, indeks) {
+                const adresPodgladu = obraz.adres;
+                obraz.adres = wynik.images[indeks].url;
+                obraz.plik = null;
+                URL.revokeObjectURL(adresPodgladu);
+            });
+            aktualizujPodglad();
+        }
+
+        const content = zapiszZnacznikiObrazow(tresc);
+        if (Array.from(content).length > 100000) {
+            throw new Error("Treść wraz z opisami zdjęć przekracza 100000 znaków. Skróć ją i ponów zapis.");
+        }
+
+        if (ostatniZapisArtykulu.title !== title || ostatniZapisArtykulu.content !== content) {
+            await wyslijJSON("/articles/" + zapisywanyArtykulID, { title, content }, "PUT");
+            ostatniZapisArtykulu = { title, content };
+        }
+
+        poleTytulu.value = title;
+        poleTresci.value = content;
+        aktualizujPodglad();
+
+        const adres = new URL(window.location.href);
+        adres.searchParams.set("id", zapisywanyArtykulID);
+        window.history.replaceState(null, "", adres);
+        wyswietlanyArtykulID = zapisywanyArtykulID;
+        historiaDostepna = true;
+        ustawLinkCzytaj();
+
+        komunikat.textContent = "Zapisano artykuł nr " + zapisywanyArtykulID +
+            ". Oczekuje na akceptację administratora.";
+    } catch (error) {
+        const blad = error instanceof TypeError
+            ? "Nie można połączyć się z backendem."
+            : error.message;
+        komunikat.textContent = zapisywanyArtykulID
+            ? "Artykuł nr " + zapisywanyArtykulID + " istnieje już w bazie. " + blad +
+              " Możesz ponowić zapis na tej stronie."
+            : blad;
+    } finally {
+        zablokujEdytor(false);
+        etykieta.textContent = zapisywanyArtykulID ? "Zapisz zmiany" : "Wyślij do akceptacji";
+    }
+}
+
+async function wczytajArtykulDoEdycji() {
+    const id = new URLSearchParams(window.location.search).get("id");
+    if (!id) return;
+
+    const komunikat = document.getElementById("komunikat-artykulu");
+    zablokujEdytor(true);
+    try {
+        if (!/^[1-9]\d*$/.test(id)) throw new Error("Nieprawidłowy numer artykułu.");
+        await sprawdzenieSesji;
+
+        const odpowiedz = await fetch(API_URL + "/articles/" + id + "/edit", {
+            credentials: "include",
+            cache: "no-store"
+        });
+        const wynik = await odpowiedz.json();
+        if (!odpowiedz.ok) throw new Error(wynik.error || "Nie udało się pobrać artykułu.");
+
+        const artykul = wynik.article;
+        zapisywanyArtykulID = artykul.id;
+        ostatniZapisArtykulu = { title: artykul.title, content: artykul.content };
+        document.getElementById("tytul-artykulu").value = artykul.title;
+        document.getElementById("tresc-artykulu").value = artykul.content;
+
+        // Obsluga starszych znacznikow zawierajacych ID zdjecia z bazy.
+        for (const obraz of artykul.images || []) {
+            obrazyArtykulu.set(obraz.id, { adres: obraz.url, polozenie: "srodek" });
+            licznikObrazow = Math.max(licznikObrazow, obraz.id);
+        }
+
+        document.getElementById("etykieta-zapisu").textContent = "Zapisz zmiany";
+        wyswietlanyArtykulID = artykul.id;
+        historiaDostepna = true;
+        ustawLinkCzytaj();
+        const naglowek = document.querySelector(".tworzenie-artykulu h1");
+        const opis = document.querySelector(".opis-tworzenia");
+        if (naglowek) naglowek.textContent = "Edytowanie artykułu";
+        if (opis) opis.textContent = "Zmień tytuł lub treść. Zapisana edycja będzie wymagała ponownej akceptacji administratora.";
+        document.title = "Edytowanie: " + artykul.title + " — Dynamopedia";
+        komunikat.textContent = "Wczytano artykuł nr " + artykul.id +
+            (artykul.status === "pending" ? ". Oczekuje na akceptację." : ".");
+        aktualizujPodglad();
+    } catch (error) {
+        komunikat.textContent = error instanceof TypeError
+            ? "Nie można połączyć się z backendem."
+            : error.message;
+    } finally {
+        zablokujEdytor(false);
+    }
+}
+
+document.addEventListener("click", function (event) {
+    if (event.target.closest("#zapisz-artykul")) zapiszArtykul();
+});
 
 
 /* =========================================================
@@ -219,7 +565,7 @@ function formatujTekst(tekst) {
 
         if (!tytul) return "";
 
-        const adres = "artykul.html?tytul=" + encodeURIComponent(tytul);
+        const adres = "main_page.html?tytul=" + encodeURIComponent(tytul);
 
         return `<a href="${adres}">${etykieta}</a>`;
     });
@@ -234,7 +580,7 @@ function formatujTekst(tekst) {
                 return opis || adres;
             }
 
-            return `<a href="${bezpiecznyURL}" target="_blank" rel="noopener noreferrer">${opis || adres}</a>`;
+            return `<a href="${zabezpieczHTML(bezpiecznyURL)}" target="_blank" rel="noopener noreferrer">${opis || adres}</a>`;
         }
     );
 
@@ -269,16 +615,25 @@ function przygotujPodglad(tekst) {
         }
 
         // Znacznik zdjęcia
-        const znacznikZdjecia = tresc.match(/^\[\[OBRAZ:(\d+)\]\]$/);
+        const znacznikZdjecia = tresc.match(/^\[\[OBRAZ:([^\]]+)\]\]$/);
 
         if (znacznikZdjecia) {
             zamknijListe();
 
-            const id = Number(znacznikZdjecia[1]);
-            const obraz = obrazyArtykulu.get(id);
+            const obraz = odczytajObraz(znacznikZdjecia[1]);
 
             if (obraz) {
-                const polozenie = obraz.polozenie || "srodek";
+                const adres = obraz.adres.startsWith("/uploads/")
+                    ? new URL(obraz.adres, API_URL).href
+                    : obraz.adres;
+                const adresZdjecia = obraz.plik && adres.startsWith("blob:")
+                    ? adres
+                    : bezpiecznyAdres(adres);
+                if (!adresZdjecia) return;
+
+                const polozenie = ["lewo", "srodek", "prawo"].includes(obraz.polozenie)
+                    ? obraz.polozenie
+                    : "srodek";
                 const opis = zabezpieczHTML(obraz.opis || "");
                 const podpis = obraz.podpis
                     ? `<figcaption>${zabezpieczHTML(obraz.podpis)}</figcaption>`
@@ -286,7 +641,7 @@ function przygotujPodglad(tekst) {
 
                 wynik += `
                     <figure class="zdjecie-artykulu polozenie-${polozenie}">
-                        <img src="${zabezpieczHTML(obraz.adres)}"
+                        <img src="${zabezpieczHTML(adresZdjecia)}"
                              alt="${opis}">
                         ${podpis}
                     </figure>
@@ -516,8 +871,13 @@ function dodajZdjecie() {
 
     // Zdjęcie z komputera
     if (plik) {
-        if (!plik.type.startsWith("image/")) {
-            alert("Wybrany plik nie jest zdjęciem.");
+        if (!["image/jpeg", "image/png", "image/webp"].includes(plik.type) &&
+            !/\.(jpe?g|png|webp)$/i.test(plik.name)) {
+            alert("Wybierz zdjęcie JPG, PNG lub WebP.");
+            return;
+        }
+        if (plik.size === 0 || plik.size > 5 * 1024 * 1024) {
+            alert("Zdjęcie musi mieć od 1 bajtu do 5 MiB.");
             return;
         }
 
@@ -545,6 +905,7 @@ function dodajZdjecie() {
 
     obrazyArtykulu.set(id, {
         adres: adresZdjecia,
+        plik: plik || null,
         opis: poleOpisu?.value.trim() || "",
         podpis: polePodpisu?.value.trim() || "",
         polozenie: polozenie
@@ -574,6 +935,343 @@ function dodajZdjecie() {
 }
 
 
+// Odczyt artykułów i wyszukiwanie na istniejącej stronie głównej.
+let wyswietlanyArtykulID = null;
+let historiaDostepna = false;
+
+function uzupelnijWyszukiwarke() {
+    const pole = document.querySelector('.wyszukiwarka input[name="q"]');
+    if (pole) pole.value = new URLSearchParams(window.location.search).get("q") || "";
+}
+
+function ustawLinkCzytaj() {
+    const link = document.querySelector(".navbar .od-prawej a");
+    if (link && wyswietlanyArtykulID) {
+        link.href = "main_page.html?id=" + encodeURIComponent(wyswietlanyArtykulID);
+    }
+    const historia = document.getElementById("historia-artykulu");
+    const linkHistorii = document.getElementById("link-historii");
+    if (historia) historia.hidden = !historiaDostepna || !zalogowanyUzytkownik;
+    if (linkHistorii && wyswietlanyArtykulID) {
+        linkHistorii.href = "main_page.html?historia=" + encodeURIComponent(wyswietlanyArtykulID);
+    }
+}
+
+async function pobierzDaneArtykulow(endpoint) {
+    const odpowiedz = await fetch(API_URL + endpoint, {
+        credentials: "include",
+        cache: "no-store"
+    });
+    const dane = await odpowiedz.json();
+    if (!odpowiedz.ok) {
+        throw new Error(dane.error || "Nie udało się pobrać artykułów.");
+    }
+    return dane;
+}
+
+function przyciskiWlasnegoArtykulu(artykul) {
+    const przyciski = document.createElement("div");
+    przyciski.className = "przyciski-edytora";
+    const edytuj = document.createElement("a");
+    edytuj.href = "tworzenie_artykulu.html?id=" + encodeURIComponent(artykul.id);
+    edytuj.textContent = "Edytuj";
+    const usun = document.createElement("button");
+    usun.type = "button";
+    usun.textContent = "Usuń artykuł";
+    const komunikat = document.createElement("span");
+    komunikat.setAttribute("role", "status");
+    usun.addEventListener("click", () => usunArtykul(artykul, usun, komunikat));
+    const historia = document.createElement("a");
+    historia.href = "main_page.html?historia=" + encodeURIComponent(artykul.id);
+    historia.textContent = "Historia";
+    przyciski.append(edytuj, historia, usun, komunikat);
+    return przyciski;
+}
+
+async function usunArtykul(artykul, przycisk, komunikat) {
+    if (przycisk.disabled) return;
+    if (!window.confirm(`Usunąć artykuł „${artykul.title}”? Usunięte zostaną także jego zdjęcia i historia wersji.`)) return;
+
+    przycisk.disabled = true;
+    komunikat.textContent = "Usuwanie…";
+    try {
+        const odpowiedz = await fetch(API_URL + "/articles/" + encodeURIComponent(artykul.id), {
+            method: "DELETE",
+            credentials: "include"
+        });
+        if (!odpowiedz.ok) {
+            const dane = await odpowiedz.json().catch(() => ({}));
+            throw new Error(odpowiedz.status === 401
+                ? "Sesja wygasła. Zaloguj się ponownie."
+                : dane.error || "Nie udało się usunąć artykułu.");
+        }
+        window.location.assign("main_page.html?moje=1&usunieto=1");
+    } catch (blad) {
+        komunikat.textContent = blad instanceof TypeError
+            ? "Nie udało się połączyć z backendem. Spróbuj ponownie."
+            : blad.message;
+        przycisk.disabled = false;
+    }
+}
+
+// Ten sam wygląd treści dla czytelnika i podglądu administratora.
+function przygotujTrescArtykulu(artykul) {
+    const tresc = document.createElement("div");
+    tresc.className = "tresc-podgladu";
+
+    // Starsze artykuły mogą odwoływać się do zdjęć przez ich ID.
+    obrazyArtykulu.clear();
+    (artykul.images || []).forEach(obraz => {
+        obrazyArtykulu.set(obraz.id, { adres: obraz.url, polozenie: "srodek" });
+    });
+    tresc.innerHTML = przygotujPodglad(artykul.content);
+
+    // Zdjęcia bez znacznika w treści pokaż pod artykułem.
+    const pokazaneZdjecia = new Set(
+        Array.from(tresc.querySelectorAll("img"), obraz => obraz.src)
+    );
+    (artykul.images || []).forEach(obraz => {
+        const adres = obraz.url.startsWith("/uploads/")
+            ? new URL(obraz.url, API_URL).href
+            : bezpiecznyAdres(obraz.url);
+        if (!adres || pokazaneZdjecia.has(adres)) return;
+
+        const ramka = document.createElement("figure");
+        ramka.className = "zdjecie-artykulu polozenie-srodek";
+        const zdjecie = document.createElement("img");
+        zdjecie.src = adres;
+        zdjecie.alt = "Zdjęcie do artykułu: " + artykul.title;
+        zdjecie.loading = "lazy";
+        ramka.appendChild(zdjecie);
+        tresc.appendChild(ramka);
+        pokazaneZdjecia.add(adres);
+    });
+    return tresc;
+}
+
+function wyswietlOdczytArtykulu(miejsce, artykul) {
+    wyswietlanyArtykulID = artykul.id;
+    historiaDostepna = Boolean(zalogowanyUzytkownik &&
+        (zalogowanyUzytkownik.id === artykul.author_id || zalogowanyUzytkownik.is_admin));
+    ustawLinkCzytaj();
+    document.title = artykul.title + " — Dynamopedia";
+    const naglowek = document.createElement("h1");
+    naglowek.textContent = artykul.title;
+    miejsce.replaceChildren(naglowek, przygotujTrescArtykulu(artykul));
+    if (zalogowanyUzytkownik?.id === artykul.author_id) {
+        miejsce.appendChild(przyciskiWlasnegoArtykulu(artykul));
+    }
+}
+
+async function zaakceptujArtykul(artykul, przycisk, komunikat) {
+    if (przycisk.disabled) return;
+    przycisk.disabled = true;
+    komunikat.textContent = "Akceptowanie…";
+    try {
+        await wyslijJSON("/admin/articles/" + encodeURIComponent(artykul.id) + "/approve", {});
+        window.location.assign("main_page.html?moderacja=1&zatwierdzono=1");
+    } catch (blad) {
+        komunikat.textContent = blad instanceof TypeError
+            ? "Nie udało się połączyć z backendem. Spróbuj ponownie."
+            : blad.message;
+        przycisk.disabled = false;
+    }
+}
+
+async function wczytajArtykulyDoAkceptacji(glowna) {
+    const sekcja = document.createElement("section");
+    sekcja.className = "sekcja-glowna";
+    const naglowek = document.createElement("h1");
+    naglowek.textContent = "Artykuły do akceptacji";
+    const komunikat = document.createElement("p");
+    komunikat.setAttribute("role", "status");
+    komunikat.textContent = "Ładowanie…";
+    sekcja.append(naglowek, komunikat);
+    glowna.replaceChildren(sekcja);
+    document.title = "Do akceptacji — Dynamopedia";
+
+    try {
+        await sprawdzenieSesji;
+        if (!zalogowanyUzytkownik) throw new Error("Zaloguj się jako administrator.");
+        if (!zalogowanyUzytkownik.is_admin) throw new Error("Wymagane uprawnienia administratora.");
+
+        const dane = await pobierzDaneArtykulow("/admin/articles/pending");
+        const artykuly = dane.articles || [];
+        komunikat.textContent = artykuly.length
+            ? "Nowe artykuły i zapisane edycje czekające na akceptację. Rozwiń tytuł, aby sprawdzić treść i zdjęcia."
+            : "Nie ma artykułów oczekujących na akceptację.";
+        if (new URLSearchParams(window.location.search).get("zatwierdzono") === "1") {
+            komunikat.textContent = "Artykuł został opublikowany. " + komunikat.textContent;
+        }
+
+        artykuly.forEach(artykul => {
+            const podglad = document.createElement("details");
+            podglad.className = "sekcja-glowna";
+            const tytul = document.createElement("summary");
+            tytul.textContent = artykul.title;
+            const autor = document.createElement("p");
+            autor.textContent = "Autor: użytkownik nr " + artykul.author_id;
+            const przyciski = document.createElement("div");
+            przyciski.className = "przyciski-edytora";
+            const przycisk = document.createElement("button");
+            przycisk.type = "button";
+            przycisk.className = "zapisz-button";
+            przycisk.textContent = "Akceptuj";
+            const wynik = document.createElement("span");
+            wynik.setAttribute("role", "status");
+            przycisk.addEventListener("click", () => zaakceptujArtykul(artykul, przycisk, wynik));
+            const historia = document.createElement("a");
+            historia.href = "main_page.html?historia=" + encodeURIComponent(artykul.id);
+            historia.textContent = "Historia";
+            przyciski.append(historia, przycisk, wynik);
+            podglad.append(tytul, autor, przygotujTrescArtykulu(artykul), przyciski);
+            sekcja.appendChild(podglad);
+        });
+    } catch (blad) {
+        komunikat.textContent = blad instanceof TypeError
+            ? "Nie udało się połączyć z backendem. Spróbuj ponownie później."
+            : blad.message;
+    }
+}
+
+async function wczytajHistorieArtykulu(glowna, id) {
+    const sekcja = document.createElement("section");
+    sekcja.className = "sekcja-glowna";
+    const naglowek = document.createElement("h1");
+    naglowek.textContent = "Historia artykułu";
+    const komunikat = document.createElement("p");
+    komunikat.setAttribute("role", "status");
+    komunikat.textContent = "Ładowanie…";
+    sekcja.append(naglowek, komunikat);
+    glowna.replaceChildren(sekcja);
+    document.title = "Historia artykułu — Dynamopedia";
+
+    try {
+        if (!/^[1-9]\d*$/.test(id)) throw new Error("Nieprawidłowe ID artykułu.");
+        await sprawdzenieSesji;
+        if (!zalogowanyUzytkownik) throw new Error("Zaloguj się, aby zobaczyć historię artykułu.");
+
+        const dane = await pobierzDaneArtykulow("/articles/" + encodeURIComponent(id) + "/versions");
+        const wersje = dane.versions || [];
+        wyswietlanyArtykulID = id;
+        historiaDostepna = true;
+        ustawLinkCzytaj();
+        naglowek.textContent = wersje.length ? "Historia: " + wersje[0].title : "Historia artykułu nr " + id;
+        document.title = naglowek.textContent + " — Dynamopedia";
+        komunikat.textContent = wersje.length
+            ? "Wersje od najnowszej. Rozwiń wpis, aby zobaczyć zapisany tytuł i treść. Zdjęcia nie mają osobnych kopii w historii."
+            : "Brak zapisanych wersji tego artykułu.";
+
+        wersje.forEach(wersja => {
+            const podglad = document.createElement("details");
+            podglad.className = "sekcja-glowna";
+            const wpis = document.createElement("summary");
+            const data = new Date(wersja.created_at);
+            const kiedy = Number.isNaN(data.getTime()) ? "Data nieznana" : data.toLocaleString("pl-PL");
+            const kto = wersja.username || "Użytkownik nr " + wersja.editor_id;
+            wpis.textContent = `Wersja nr ${wersja.id} — ${kiedy} — ${kto}`;
+            const tytul = document.createElement("h2");
+            tytul.textContent = wersja.title;
+            podglad.append(wpis, tytul, przygotujTrescArtykulu(wersja));
+            sekcja.appendChild(podglad);
+        });
+    } catch (blad) {
+        komunikat.textContent = blad instanceof TypeError
+            ? "Nie udało się połączyć z backendem. Spróbuj ponownie później."
+            : blad.message;
+    }
+}
+
+async function wczytajListeLubArtykul() {
+    const glowna = document.querySelector("main.strona-glowna");
+    if (!glowna) return;
+
+    const parametry = new URLSearchParams(window.location.search);
+    if (parametry.has("historia")) {
+        await wczytajHistorieArtykulu(glowna, parametry.get("historia"));
+        return;
+    }
+    if (parametry.get("moderacja") === "1") {
+        await wczytajArtykulyDoAkceptacji(glowna);
+        return;
+    }
+    const id = parametry.get("id");
+    const tytulArtykulu = (parametry.get("tytul") || "").trim();
+    const fraza = (parametry.get("q") || "").trim();
+    const moje = parametry.get("moje") === "1";
+    const odczyt = id !== null || tytulArtykulu !== "";
+    const sekcja = document.createElement("section");
+    sekcja.className = "sekcja-glowna";
+
+    if (odczyt || fraza || moje) {
+        glowna.replaceChildren(sekcja);
+    } else {
+        // Powitanie i pozostała treść strony głównej zostają na miejscu.
+        glowna.insertBefore(sekcja, glowna.querySelector(".sekcja-glowna"));
+    }
+
+    const naglowek = document.createElement(odczyt || fraza || moje ? "h1" : "h2");
+    naglowek.textContent = odczyt ? "Artykuł" : moje ? "Moje artykuły" : fraza ? `Wyniki wyszukiwania: ${fraza}` : "Najnowsze artykuły";
+    const komunikat = document.createElement("p");
+    komunikat.setAttribute("role", "status");
+    komunikat.textContent = "Ładowanie…";
+    sekcja.append(naglowek, komunikat);
+    if (fraza && !odczyt) document.title = `Wyszukiwanie: ${fraza} — Dynamopedia`;
+    if (moje && !odczyt) document.title = "Moje artykuły — Dynamopedia";
+
+    try {
+        if (odczyt) {
+            let artykul;
+            if (id !== null) {
+                if (!/^[1-9]\d*$/.test(id)) throw new Error("Nieprawidłowe ID artykułu.");
+                const dane = await pobierzDaneArtykulow("/articles/" + encodeURIComponent(id));
+                artykul = dane.article;
+            } else {
+                const dane = await pobierzDaneArtykulow("/articles?title=" + encodeURIComponent(tytulArtykulu));
+                artykul = (dane.articles || [])[0];
+            }
+            if (!artykul) throw new Error("Nie znaleziono opublikowanego artykułu.");
+            await sprawdzenieSesji;
+            wyswietlOdczytArtykulu(sekcja, artykul);
+            return;
+        }
+
+        if (moje) {
+            await sprawdzenieSesji;
+            if (!zalogowanyUzytkownik) throw new Error("Zaloguj się, aby zobaczyć swoje artykuły.");
+        }
+        const dane = await pobierzDaneArtykulow(moje ? "/articles/mine" : "/articles" + (fraza ? "?q=" + encodeURIComponent(fraza) : ""));
+        const artykuly = dane.articles || [];
+        komunikat.textContent = artykuly.length
+            ? `Wyświetlono artykułów: ${artykuly.length}.`
+            : moje ? "Nie masz jeszcze żadnych artykułów." : fraza ? "Nie znaleziono artykułów dla podanej frazy." : "Nie ma jeszcze opublikowanych artykułów.";
+        if (moje && parametry.get("usunieto") === "1") {
+            komunikat.textContent = "Artykuł został usunięty. " + komunikat.textContent;
+        }
+
+        const lista = document.createElement("ul");
+        lista.className = "lista-artykulow";
+        artykuly.forEach(artykul => {
+            const element = document.createElement("li");
+            const link = document.createElement("a");
+            link.href = (moje && artykul.status !== "published" ? "tworzenie_artykulu.html?id=" : "main_page.html?id=") + encodeURIComponent(artykul.id);
+            link.textContent = artykul.title;
+            element.appendChild(link);
+            if (moje) {
+                const status = document.createElement("span");
+                status.textContent = artykul.status === "published" ? " — opublikowany" : " — oczekuje na akceptację";
+                element.append(status, przyciskiWlasnegoArtykulu(artykul));
+            }
+            lista.appendChild(element);
+        });
+        sekcja.appendChild(lista);
+    } catch (blad) {
+        komunikat.textContent = blad instanceof TypeError
+            ? "Nie udało się połączyć z backendem. Spróbuj ponownie później."
+            : blad.message;
+    }
+}
+
 /* =========================================================
    13. INICJALIZACJA STRONY
 ========================================================= */
@@ -581,6 +1279,34 @@ function dodajZdjecie() {
 document.addEventListener("DOMContentLoaded", function () {
     zastosujUstawieniaWygladu();
     aktualizujPodglad();
+    uzupelnijWyszukiwarke();
+
+    // Naglowek jest pobierany osobno i moze pojawic sie po sprawdzeniu sesji.
+    const naglowek = document.getElementById("naglowek");
+    if (naglowek) {
+        new MutationObserver(function () {
+            pokazZalogowanegoUzytkownika(zalogowanyUzytkownik?.username);
+            uzupelnijWyszukiwarke();
+        }).observe(naglowek, { childList: true });
+    }
+
+    sprawdzenieSesji = pobierzSesje().catch(() => {});
+    wczytajListeLubArtykul();
+
+    const navbar = document.getElementById("navbar");
+    if (navbar) {
+        new MutationObserver(ustawLinkCzytaj).observe(navbar, { childList: true });
+    }
+
+    if (document.getElementById("tytul-artykulu")) {
+        wczytajArtykulDoEdycji();
+    }
+
+    const komunikatLogowania = document.getElementById("komunikat-logowania");
+    if (komunikatLogowania &&
+        new URLSearchParams(window.location.search).get("registered") === "1") {
+        komunikatLogowania.textContent = "Konto zostało utworzone. Możesz się zalogować.";
+    }
 });
 
 
@@ -684,7 +1410,7 @@ function wyswietlArtykuly(nazwaKategorii) {
         const element = document.createElement("li");
         const link = document.createElement("a");
 
-        link.href = `artykul.html?tytul=${encodeURIComponent(artykul.tytul)}`;
+        link.href = `main_page.html?tytul=${encodeURIComponent(artykul.tytul)}`;
         link.textContent = artykul.tytul;
 
         element.appendChild(link);
@@ -694,15 +1420,17 @@ function wyswietlArtykuly(nazwaKategorii) {
     zawartosc.replaceChildren(naglowek, opis, lista);
 }
 
-if (wybranaKategoria && kategorie.includes(wybranaKategoria)) {
-    wyswietlArtykuly(wybranaKategoria);
-} else if (wybranaKategoria) {
-    tytul.textContent = "Nie znaleziono kategorii";
+if (tytul && zawartosc) {
+    if (wybranaKategoria && kategorie.includes(wybranaKategoria)) {
+        wyswietlArtykuly(wybranaKategoria);
+    } else if (wybranaKategoria) {
+        tytul.textContent = "Nie znaleziono kategorii";
 
-    const informacja = document.createElement("p");
-    informacja.textContent = "Wybrana kategoria nie istnieje.";
+        const informacja = document.createElement("p");
+        informacja.textContent = "Wybrana kategoria nie istnieje.";
 
-    zawartosc.replaceChildren(informacja);
-} else {
-    wyswietlKategorie();
+        zawartosc.replaceChildren(informacja);
+    } else {
+        wyswietlKategorie();
+    }
 }

@@ -89,7 +89,8 @@
                         <h3>Dodawanie zdjęcia</h3>
 
                         <label for="plik-zdjecia">Wybierz zdjęcie z komputera:</label>
-                        <input type="file" id="plik-zdjecia" accept="image/*">
+                        <input type="file" id="plik-zdjecia" accept=".jpg,.jpeg,.png,.webp,image/jpeg,image/png,image/webp">
+                        <p class="pomoc-formularza">JPG, PNG lub WebP, maksymalnie 5 MiB na zdjęcie.</p>
 
                         <p class="lub">lub</p>
 
@@ -131,12 +132,13 @@
 
                     <div class="przyciski-edytora">
 
-                        <button type="button" class="zapisz-button">
+                        <button type="button" class="zapisz-button" id="zapisz-artykul">
                             <i class="bi bi-save"></i>
-                            Zapisz wersję roboczą
+                            <span id="etykieta-zapisu">Wyślij do akceptacji</span>
                         </button>
                     </div>
 
+                    <p id="komunikat-artykulu" class="komunikat-konta" role="status"></p>
                 </section>
 
                 <h2 class="naglowek-podgladu">Podgląd artykułu</h2>

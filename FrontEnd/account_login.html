@@ -65,7 +65,7 @@
                 </p>
 
                 <!-- Początek formularza -->
-                <form action="#" method="post">
+                <form id="formularz-logowania" action="#" method="post">
 
                     <!-- email -->
                     <div class="pole-formularza">
@@ -98,14 +98,16 @@
                         <input
                             type="checkbox"
                             name="zapamietaj"
+                            checked
                         >
-                        Zapamiętaj mnie
+                        Zapamiętaj mnie na 24 godziny
                     </label>
 
                     <button class="przycisk-logowania" type="submit">
                         Zaloguj się
                     </button>
 
+                    <p id="komunikat-logowania" class="komunikat-konta" role="status"></p>
                 </form>
 
                 <p class="informacja-rejestracja">

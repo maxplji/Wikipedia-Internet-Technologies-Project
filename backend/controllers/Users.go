@@ -32,6 +32,7 @@ func (h *DBS) Login(c *gin.Context) {
 	var input struct {
 		Email    string `json:"email" binding:"required"`
 		Password string `json:"password" binding:"required"`
+		Remember *bool  `json:"remember"`
 	}
 
 	if err := c.ShouldBindJSON(&input); err != nil {
@@ -86,12 +87,40 @@ func (h *DBS) Login(c *gin.Context) {
 	}
 
 	c.SetSameSite(http.SameSiteLaxMode)
-	c.SetCookie("Authorization", tokenString, int((24 * time.Hour).Seconds()), "/", "", false, true)
+	maxAge := int((24 * time.Hour).Seconds())
+	if input.Remember != nil && !*input.Remember {
+		maxAge = 0
+	}
+	c.SetCookie("Authorization", tokenString, maxAge, "/", "", false, true)
 
 	c.JSON(http.StatusOK, gin.H{
 		"message": "ok",
 	})
 
+}
+
+func (h *DBS) CurrentUser(c *gin.Context) {
+	var user models.User
+	err := h.DB.Select("id", "username", "is_admin").
+		First(&user, c.GetUint64("userID")).Error
+
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		c.JSON(http.StatusUnauthorized, gin.H{"error": "Uzytkownik nie istnieje"})
+		return
+	}
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Blad bazy danych"})
+		return
+	}
+
+	c.Header("Cache-Control", "no-store")
+	c.JSON(http.StatusOK, gin.H{
+		"user": gin.H{
+			"id":       user.ID,
+			"username": user.Username,
+			"is_admin": user.IsAdmin,
+		},
+	})
 }
 
 func (h *DBS) Logout(c *gin.Context) {
