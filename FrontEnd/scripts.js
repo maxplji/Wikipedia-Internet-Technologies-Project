@@ -105,7 +105,10 @@ document.addEventListener("click", function (event) {
    4. INFORMACJE O UŻYTKOWNIKU
 ========================================================= */
 
-const API_URL = `${window.location.protocol}//${window.location.hostname}:3000`;
+// Live Server korzysta z portu 5500, a na serwerze frontend i API maja wspolny adres.
+const API_URL = window.location.port === "5500"
+    ? `${window.location.protocol}//${window.location.hostname}:3000`
+    : window.location.origin;
 
 let zalogowanyUzytkownik = null;
 let sprawdzenieSesji = Promise.resolve();

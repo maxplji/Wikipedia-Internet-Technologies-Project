@@ -2,6 +2,7 @@ package main
 
 import (
 	"log"
+	"net/http"
 	"os"
 	"wikipedia/backend/controllers"
 	"wikipedia/backend/middlewares"
@@ -88,6 +89,12 @@ func main() {
 
 	// Udostepnianie zapisanych zdjec
 	r.Static("/uploads", "./uploads")
+
+	// Frontend i API sa dostepne pod tym samym adresem.
+	r.Static("/front", "../FrontEnd")
+	r.GET("/", func(c *gin.Context) {
+		c.Redirect(http.StatusFound, "/front/main_page.html")
+	})
 
 	handler := controllers.DBHandler(db)
 
