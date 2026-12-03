@@ -73,7 +73,7 @@ func (h *DBS) Login(c *gin.Context) {
 
 	token := jwt.NewWithClaims(jwt.SigningMethodHS256, jwt.MapClaims{
 		"sub": fmt.Sprint(user.ID),
-		"exp": time.Now().Add(time.Hour * 24).Unix(),
+		"exp": time.Now().Add(5 * time.Minute).Unix(),
 	})
 
 	secrets := os.Getenv("SECRET")
@@ -87,7 +87,7 @@ func (h *DBS) Login(c *gin.Context) {
 	}
 
 	c.SetSameSite(http.SameSiteLaxMode)
-	maxAge := int((24 * time.Hour).Seconds())
+	maxAge := int((5 * time.Minute).Seconds())
 	if input.Remember != nil && !*input.Remember {
 		maxAge = 0
 	}
