@@ -1334,7 +1334,7 @@ async function wczytajKodZrodlowy(glowna, parametry) {
             if (!odpowiedz.ok) throw new Error("Nie udało się pobrać pliku źródłowego.");
             kod = await odpowiedz.text();
             naglowek.textContent = "Kod źródłowy: " + plik;
-            komunikat.textContent = "Zawartość pliku strony. Wspólne fragmenty HTML, CSS i JavaScript znajdziesz na liście poniżej.";
+            komunikat.textContent = "Zawartość pliku strony. Możesz ją zaznaczyć i skopiować.";
         }
 
         // Wartość pola jest zwykłym tekstem, więc kod nie zostanie wykonany.
@@ -1353,21 +1353,6 @@ async function wczytajKodZrodlowy(glowna, parametry) {
             : blad.message;
     }
 
-    const pozostalePliki = document.createElement("details");
-    const opis = document.createElement("summary");
-    opis.textContent = "Pozostałe pliki stron, CSS i JavaScript";
-    const lista = document.createElement("ul");
-    lista.className = "lista-artykulow";
-    plikiZrodlowe.forEach(plik => {
-        const element = document.createElement("li");
-        const link = document.createElement("a");
-        link.href = "main_page.html?zrodlo=" + encodeURIComponent(plik);
-        link.textContent = plik;
-        element.appendChild(link);
-        lista.appendChild(element);
-    });
-    pozostalePliki.append(opis, lista);
-    sekcja.appendChild(pozostalePliki);
 }
 
 function dodajStronyArtykulow(miejsce, dane) {
