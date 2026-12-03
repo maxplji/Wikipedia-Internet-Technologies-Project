@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"time"
 
 	"wikipedia/backend/models"
 
@@ -157,7 +158,19 @@ func (h *DBS) UploadArticleImages(c *gin.Context) {
 		})
 	}
 
-	if err := h.DB.Create(&images).Error; err != nil {
+	// Nowe zdjecia tez uniewazniaja podglad otwarty przez administratora.
+	err = h.DB.Transaction(func(tx *gorm.DB) error {
+		result := tx.Model(&models.Article{}).Where("id = ?", article.ID).
+			Update("updated_at", time.Now())
+		if result.Error != nil {
+			return result.Error
+		}
+		if result.RowsAffected == 0 {
+			return gorm.ErrRecordNotFound
+		}
+		return tx.Create(&images).Error
+	})
+	if err != nil {
 		cleanup()
 		c.JSON(http.StatusInternalServerError, gin.H{
 			"error": "Nie udalo sie zapisac zdjec w bazie",

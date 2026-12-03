@@ -16,6 +16,7 @@ func saveArticleVersion(tx *gorm.DB, article models.Article, editorID uint) erro
 		ArticleID: article.ID,
 		Title:     article.Title,
 		Content:   article.Content,
+		Category:  article.Category,
 		EditorID:  editorID,
 	}
 	return tx.Create(&version).Error
@@ -29,7 +30,7 @@ func (h *DBS) GetArticleVersions(c *gin.Context) {
 	}
 
 	var article models.Article
-	err := h.DB.First(&article, id).Error
+	err := h.DB.Preload("Images").First(&article, id).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		c.JSON(http.StatusNotFound, gin.H{"error": "Artykul nie istnieje"})
 		return
@@ -73,5 +74,6 @@ func (h *DBS) GetArticleVersions(c *gin.Context) {
 		return
 	}
 
-	c.JSON(http.StatusOK, gin.H{"versions": versions})
+	c.Header("Cache-Control", "no-store")
+	c.JSON(http.StatusOK, gin.H{"versions": versions, "images": article.Images})
 }

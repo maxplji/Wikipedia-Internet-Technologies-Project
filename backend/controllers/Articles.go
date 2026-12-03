@@ -29,15 +29,53 @@ func getArticleID(c *gin.Context) (uint64, bool) {
 	return id, true
 }
 
+const articlePageSize = 20
+
+func validArticleCategory(category string) bool {
+	switch category {
+	case "", "Układ elektryczny", "Układ hydrauliczny", "Układ mechaniczny", "Klasyczna teoria sterowania":
+		return true
+	default:
+		return false
+	}
+}
+
+func getArticlePage(c *gin.Context) (int, bool) {
+	page, err := strconv.Atoi(c.DefaultQuery("page", "1"))
+	if err != nil || page < 1 || page > 1000000 {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "Nieprawidlowy numer strony"})
+		return 0, false
+	}
+	return page, true
+}
+
+func sendArticlePage(c *gin.Context, articles []models.Article, page int) {
+	hasMore := len(articles) > articlePageSize
+	if hasMore {
+		articles = articles[:articlePageSize]
+	}
+	c.Header("Cache-Control", "no-store")
+	c.JSON(http.StatusOK, gin.H{"articles": articles, "page": page, "has_more": hasMore})
+}
+
 // GET /articles
 func (h *DBS) GetArticles(c *gin.Context) {
-	var articles []models.Article
+	page, ok := getArticlePage(c)
+	if !ok {
+		return
+	}
+	articles := []models.Article{}
 
 	fraza := strings.TrimSpace(c.Query("q"))
 	dokladnyTytul := strings.TrimSpace(c.Query("title"))
+	category := strings.TrimSpace(c.Query("category"))
+	if !validArticleCategory(category) {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "Nieznana kategoria"})
+		return
+	}
 
 	query := h.DB.
-		Preload("Images").
+		Select("id", "title", "category", "author_id", "status", "created_at", "updated_at").
 		Where("status = ?", "published")
 
 	if dokladnyTytul != "" {
@@ -45,10 +83,14 @@ func (h *DBS) GetArticles(c *gin.Context) {
 	} else if fraza != "" {
 		query = query.Where("title ILIKE ?", "%"+fraza+"%")
 	}
+	if category != "" {
+		query = query.Where("category = ?", category).Order("LOWER(title) ASC")
+	}
 
 	err := query.
 		Order("id DESC").
-		Limit(100).
+		Limit(articlePageSize + 1).
+		Offset((page - 1) * articlePageSize).
 		Find(&articles).Error
 
 	if err != nil {
@@ -58,19 +100,23 @@ func (h *DBS) GetArticles(c *gin.Context) {
 		return
 	}
 
-	c.JSON(http.StatusOK, gin.H{
-		"articles": articles,
-	})
+	sendArticlePage(c, articles, page)
 }
 
 // GET /articles/mine - wlasne artykuly, takze oczekujace na akceptacje.
 func (h *DBS) GetMyArticles(c *gin.Context) {
-	var articles []models.Article
+	page, ok := getArticlePage(c)
+	if !ok {
+		return
+	}
+	articles := []models.Article{}
 
 	err := h.DB.
+		Select("id", "title", "category", "author_id", "status", "created_at", "updated_at").
 		Where("author_id = ?", c.GetUint64("userID")).
 		Order("id DESC").
-		Limit(100).
+		Limit(articlePageSize + 1).
+		Offset((page - 1) * articlePageSize).
 		Find(&articles).Error
 
 	if err != nil {
@@ -80,8 +126,7 @@ func (h *DBS) GetMyArticles(c *gin.Context) {
 		return
 	}
 
-	c.Header("Cache-Control", "no-store")
-	c.JSON(http.StatusOK, gin.H{"articles": articles})
+	sendArticlePage(c, articles, page)
 }
 
 // GET /articles/:id
@@ -120,8 +165,9 @@ func (h *DBS) GetArticle(c *gin.Context) {
 // POST /articles
 func (h *DBS) CreateArticle(c *gin.Context) {
 	var input struct {
-		Title   string `json:"title" binding:"required"`
-		Content string `json:"content" binding:"required"`
+		Title    string `json:"title" binding:"required"`
+		Content  string `json:"content" binding:"required"`
+		Category string `json:"category"`
 	}
 
 	if err := c.ShouldBindJSON(&input); err != nil {
@@ -133,6 +179,11 @@ func (h *DBS) CreateArticle(c *gin.Context) {
 
 	input.Title = strings.TrimSpace(input.Title)
 	input.Content = strings.TrimSpace(input.Content)
+	input.Category = strings.TrimSpace(input.Category)
+	if !validArticleCategory(input.Category) {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "Nieznana kategoria"})
+		return
+	}
 
 	titleLength := utf8.RuneCountInString(input.Title)
 
@@ -161,11 +212,13 @@ func (h *DBS) CreateArticle(c *gin.Context) {
 	}
 
 	article := models.Article{
-		Title:    input.Title,
-		Content:  input.Content,
-		AuthorID: uint(userID),
-		Images:   []models.ArticleImage{},
-		Status:   "pending",
+		Title:           input.Title,
+		Content:         input.Content,
+		Category:        input.Category,
+		AuthorID:        uint(userID),
+		Images:          []models.ArticleImage{},
+		Status:          "pending",
+		ImagesInContent: true,
 	}
 
 	err := h.DB.Transaction(func(tx *gorm.DB) error {

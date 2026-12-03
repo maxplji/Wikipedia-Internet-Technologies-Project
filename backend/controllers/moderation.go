@@ -4,6 +4,7 @@ import (
 	"errors"
 	"net/http"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"wikipedia/backend/models"
@@ -49,13 +50,18 @@ func (h *DBS) RequireAdmin() gin.HandlerFunc {
 
 // Administrator pobiera artykuły oczekujące na zatwierdzenie.
 func (h *DBS) GetPendingArticles(c *gin.Context) {
-	var articles []models.Article
+	page, ok := getArticlePage(c)
+	if !ok {
+		return
+	}
+	articles := []models.Article{}
 
 	err := h.DB.
 		Preload("Images").
 		Where("status = ?", "pending").
 		Order("id ASC").
-		Limit(100).
+		Limit(articlePageSize + 1).
+		Offset((page - 1) * articlePageSize).
 		Find(&articles).Error
 
 	if err != nil {
@@ -65,9 +71,7 @@ func (h *DBS) GetPendingArticles(c *gin.Context) {
 		return
 	}
 
-	c.JSON(http.StatusOK, gin.H{
-		"articles": articles,
-	})
+	sendArticlePage(c, articles, page)
 }
 
 // Administrator odczytuje artykul, takze oczekujacy na akceptacje.
@@ -99,9 +103,18 @@ func (h *DBS) ApproveArticle(c *gin.Context) {
 		return
 	}
 
+	var input struct {
+		UpdatedAt time.Time `json:"updated_at" binding:"required"`
+	}
+	if err := c.ShouldBindJSON(&input); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "Odswiez panel i sprawdz artykul przed akceptacja"})
+		return
+	}
+
+	// Warunek w UPDATE nie pozwala zatwierdzic tresci zmienionej po odczycie.
 	result := h.DB.
 		Model(&models.Article{}).
-		Where("id = ? AND status = ?", id, "pending").
+		Where("id = ? AND status = ? AND updated_at = ?", id, "pending", input.UpdatedAt).
 		Update("status", "published")
 
 	if result.Error != nil {
@@ -112,8 +125,8 @@ func (h *DBS) ApproveArticle(c *gin.Context) {
 	}
 
 	if result.RowsAffected == 0 {
-		c.JSON(http.StatusNotFound, gin.H{
-			"error": "Nie znaleziono artykulu oczekujacego na akceptacje",
+		c.JSON(http.StatusConflict, gin.H{
+			"error": "Artykul zostal zmieniony lub nie oczekuje juz na akceptacje. Odswiez panel i sprawdz go ponownie",
 		})
 		return
 	}
@@ -164,8 +177,9 @@ func (h *DBS) UpdateArticle(c *gin.Context) {
 	}
 
 	var input struct {
-		Title   string `json:"title" binding:"required"`
-		Content string `json:"content" binding:"required"`
+		Title    string  `json:"title" binding:"required"`
+		Content  string  `json:"content" binding:"required"`
+		Category *string `json:"category"`
 	}
 
 	if err := c.ShouldBindJSON(&input); err != nil {
@@ -177,6 +191,10 @@ func (h *DBS) UpdateArticle(c *gin.Context) {
 
 	input.Title = strings.TrimSpace(input.Title)
 	input.Content = strings.TrimSpace(input.Content)
+	if input.Category != nil && !validArticleCategory(strings.TrimSpace(*input.Category)) {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "Nieznana kategoria"})
+		return
+	}
 
 	titleLength := utf8.RuneCountInString(input.Title)
 	contentLength := utf8.RuneCountInString(input.Content)
@@ -215,11 +233,17 @@ func (h *DBS) UpdateArticle(c *gin.Context) {
 
 		article.Title = input.Title
 		article.Content = input.Content
+		// Brak pola w starszym kliencie zachowuje dotychczasowa kategorie.
+		if input.Category != nil {
+			article.Category = strings.TrimSpace(*input.Category)
+		}
 
 		if err := tx.Model(&article).Updates(map[string]any{
-			"title":   article.Title,
-			"content": article.Content,
-			"status":  "pending",
+			"title":             article.Title,
+			"content":           article.Content,
+			"category":          article.Category,
+			"status":            "pending",
+			"images_in_content": true,
 		}).Error; err != nil {
 			return err
 		}

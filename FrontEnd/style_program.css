@@ -608,7 +608,8 @@ a {
     font-weight: normal;
 }
 
-#tytul-artykulu {
+#tytul-artykulu,
+#kategoria-artykulu {
     width: 100%;
     padding: 12px;
     border: 1px solid var(--kolor-ramki);
@@ -1031,6 +1032,7 @@ body.tryb-ciemny {
 }
 
 .tryb-ciemny #tytul-artykulu,
+.tryb-ciemny #kategoria-artykulu,
 .tryb-ciemny #tresc-artykulu {
     border-color: var(--ciemna-ramka);
     background-color: var(--ciemne-tlo);

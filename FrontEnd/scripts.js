@@ -72,6 +72,10 @@ document.addEventListener("change", function (event) {
 ========================================================= */
 
 document.addEventListener("click", function (event) {
+    if (event.target.closest("#menu-toggle")) {
+        document.getElementById("panel-menu")?.classList.toggle("otwarte");
+    }
+
     const panelWygladu = document.getElementById("panel-wygladu");
 
     if (!panelWygladu) return;
@@ -301,6 +305,54 @@ function zapiszZnacznikiObrazow(tresc) {
     });
 }
 
+// Po pierwszej edycji starsze zdjecia tez maja swoje miejsce w tresci.
+function dodajZnacznikiStarszychZdjec(artykul) {
+    if (artykul.images_in_content) return artykul.content;
+
+    const adresy = new Set(
+        [...artykul.content.matchAll(/^\s*\[\[OBRAZ:([^\]]+)\]\]\s*$/gm)]
+            .map(wynik => odczytajObraz(wynik[1])?.adres)
+    );
+    let tresc = artykul.content;
+    for (const obraz of artykul.images || []) {
+        if (adresy.has(obraz.url)) continue;
+        const pola = [obraz.url, "", "", "srodek"];
+        tresc += "\n[[OBRAZ:" + pola.map(encodeURIComponent).join("|") + "]]\n";
+        adresy.add(obraz.url);
+    }
+    return tresc;
+}
+
+function aktualizujListeZdjec() {
+    const lista = document.getElementById("zdjecia-w-tresci");
+    const pole = document.getElementById("tresc-artykulu");
+    if (!lista || !pole) return;
+
+    lista.replaceChildren();
+    const znaczniki = new Set(
+        [...pole.value.matchAll(/\[\[OBRAZ:([^\]]+)\]\]/g)].map(wynik => wynik[1])
+    );
+    for (const znacznik of znaczniki) {
+        const obraz = odczytajObraz(znacznik);
+        if (!obraz) continue;
+        const wpis = document.createElement("p");
+        const opis = document.createElement("span");
+        opis.textContent = (obraz.podpis || obraz.opis || obraz.plik?.name || "Zdjęcie") + " ";
+        const usun = document.createElement("button");
+        usun.type = "button";
+        usun.textContent = "Usuń z artykułu";
+        usun.disabled = trwaZapisArtykulu;
+        usun.addEventListener("click", function () {
+            if (trwaZapisArtykulu) return;
+            pole.value = pole.value.replace(/\[\[OBRAZ:([^\]]+)\]\]/g,
+                (calosc, id) => id === znacznik ? "" : calosc);
+            aktualizujPodglad();
+        });
+        wpis.append(opis, usun);
+        lista.appendChild(wpis);
+    }
+}
+
 function zablokujEdytor(zablokowany) {
     trwaZapisArtykulu = zablokowany;
     document.querySelectorAll(".edytor-artykulu input, .edytor-artykulu textarea, .edytor-artykulu button, .edytor-artykulu select")
@@ -316,6 +368,7 @@ async function zapiszArtykul() {
     const etykieta = document.getElementById("etykieta-zapisu");
     const title = poleTytulu.value.trim();
     const tresc = poleTresci.value.trim();
+    const category = document.getElementById("kategoria-artykulu")?.value || "";
 
     zablokujEdytor(true);
     etykieta.textContent = "Zapisywanie…";
@@ -330,6 +383,9 @@ async function zapiszArtykul() {
         }
         if (!tresc || Array.from(tresc).length > 100000) {
             throw new Error("Treść musi mieć od 1 do 100000 znaków.");
+        }
+        if (category && !kategorie.includes(category)) {
+            throw new Error("Wybierz kategorię z listy.");
         }
 
         const trescPoczatkowa = zapiszZnacznikiObrazow(tresc);
@@ -348,13 +404,15 @@ async function zapiszArtykul() {
         if (!zapisywanyArtykulID) {
             const wynik = await wyslijJSON("/articles", {
                 title,
-                content: trescPoczatkowa
+                content: trescPoczatkowa,
+                category
             });
             zapisywanyArtykulID = wynik.article.id;
-            ostatniZapisArtykulu = { title, content: trescPoczatkowa };
+            ostatniZapisArtykulu = { title, content: trescPoczatkowa, category };
         } else if (doWyslania.length === 0 &&
                    ostatniZapisArtykulu?.title === title &&
-                   ostatniZapisArtykulu?.content === trescPoczatkowa) {
+                   ostatniZapisArtykulu?.content === trescPoczatkowa &&
+                   ostatniZapisArtykulu?.category === category) {
             komunikat.textContent = "Brak nowych zmian do zapisania.";
             return;
         }
@@ -395,9 +453,10 @@ async function zapiszArtykul() {
             throw new Error("Treść wraz z opisami zdjęć przekracza 100000 znaków. Skróć ją i ponów zapis.");
         }
 
-        if (ostatniZapisArtykulu.title !== title || ostatniZapisArtykulu.content !== content) {
-            await wyslijJSON("/articles/" + zapisywanyArtykulID, { title, content }, "PUT");
-            ostatniZapisArtykulu = { title, content };
+        if (ostatniZapisArtykulu.title !== title || ostatniZapisArtykulu.content !== content ||
+            ostatniZapisArtykulu.category !== category) {
+            await wyslijJSON("/articles/" + zapisywanyArtykulID, { title, content, category }, "PUT");
+            ostatniZapisArtykulu = { title, content, category };
         }
 
         poleTytulu.value = title;
@@ -446,15 +505,18 @@ async function wczytajArtykulDoEdycji() {
 
         const artykul = wynik.article;
         zapisywanyArtykulID = artykul.id;
-        ostatniZapisArtykulu = { title: artykul.title, content: artykul.content };
+        ostatniZapisArtykulu = { title: artykul.title, content: artykul.content, category: artykul.category || "" };
         document.getElementById("tytul-artykulu").value = artykul.title;
         document.getElementById("tresc-artykulu").value = artykul.content;
+        const poleKategorii = document.getElementById("kategoria-artykulu");
+        if (poleKategorii) poleKategorii.value = artykul.category || "";
 
         // Obsluga starszych znacznikow zawierajacych ID zdjecia z bazy.
         for (const obraz of artykul.images || []) {
             obrazyArtykulu.set(obraz.id, { adres: obraz.url, polozenie: "srodek" });
             licznikObrazow = Math.max(licznikObrazow, obraz.id);
         }
+        document.getElementById("tresc-artykulu").value = dodajZnacznikiStarszychZdjec(artykul);
 
         document.getElementById("etykieta-zapisu").textContent = "Zapisz zmiany";
         wyswietlanyArtykulID = artykul.id;
@@ -719,6 +781,7 @@ function aktualizujPodglad() {
 
     podgladTresci.innerHTML =
         przygotujPodglad(poleTresci.value);
+    aktualizujListeZdjec();
 }
 
 
@@ -1055,7 +1118,10 @@ function przygotujTrescArtykulu(artykul) {
     });
     tresc.innerHTML = przygotujPodglad(artykul.content);
 
-    // Zdjęcia bez znacznika w treści pokaż pod artykułem.
+    // Tylko starsze, jeszcze nieedytowane artykuly mialy zdjecia poza trescia.
+    if (artykul.images_in_content) return tresc;
+
+    // Zdjęcia bez znacznika w treści pokaż pod starszym artykułem.
     const pokazaneZdjecia = new Set(
         Array.from(tresc.querySelectorAll("img"), obraz => obraz.src)
     );
@@ -1087,6 +1153,7 @@ function wyswietlOdczytArtykulu(miejsce, artykul) {
     const naglowek = document.createElement("h1");
     naglowek.textContent = artykul.title;
     miejsce.replaceChildren(naglowek, przygotujTrescArtykulu(artykul));
+    miejsce.appendChild(przygotujKategorieArtykulu(artykul.category));
     if (zalogowanyUzytkownik?.id === artykul.author_id) {
         miejsce.appendChild(przyciskiWlasnegoArtykulu(artykul));
     }
@@ -1097,7 +1164,9 @@ async function zaakceptujArtykul(artykul, przycisk, komunikat) {
     przycisk.disabled = true;
     komunikat.textContent = "Akceptowanie…";
     try {
-        await wyslijJSON("/admin/articles/" + encodeURIComponent(artykul.id) + "/approve", {});
+        await wyslijJSON("/admin/articles/" + encodeURIComponent(artykul.id) + "/approve", {
+            updated_at: artykul.updated_at
+        });
         window.location.assign("main_page.html?moderacja=1&zatwierdzono=1");
     } catch (blad) {
         komunikat.textContent = blad instanceof TypeError
@@ -1124,7 +1193,8 @@ async function wczytajArtykulyDoAkceptacji(glowna) {
         if (!zalogowanyUzytkownik) throw new Error("Zaloguj się jako administrator.");
         if (!zalogowanyUzytkownik.is_admin) throw new Error("Wymagane uprawnienia administratora.");
 
-        const dane = await pobierzDaneArtykulow("/admin/articles/pending");
+        const page = new URLSearchParams(window.location.search).get("page") || "1";
+        const dane = await pobierzDaneArtykulow("/admin/articles/pending?page=" + encodeURIComponent(page));
         const artykuly = dane.articles || [];
         komunikat.textContent = artykuly.length
             ? "Nowe artykuły i zapisane edycje czekające na akceptację. Rozwiń tytuł, aby sprawdzić treść i zdjęcia."
@@ -1156,9 +1226,11 @@ async function wczytajArtykulyDoAkceptacji(glowna) {
             zrodlo.href = "main_page.html?zrodlo=artykul&id=" + encodeURIComponent(artykul.id);
             zrodlo.textContent = "Kod źródłowy";
             przyciski.append(historia, zrodlo, przycisk, wynik);
-            podglad.append(tytul, autor, przygotujTrescArtykulu(artykul), przyciski);
+            podglad.append(tytul, autor, przygotujTrescArtykulu(artykul),
+                przygotujKategorieArtykulu(artykul.category), przyciski);
             sekcja.appendChild(podglad);
         });
+        dodajStronyArtykulow(sekcja, dane);
     } catch (blad) {
         komunikat.textContent = blad instanceof TypeError
             ? "Nie udało się połączyć z backendem. Spróbuj ponownie później."
@@ -1204,7 +1276,10 @@ async function wczytajHistorieArtykulu(glowna, id) {
             wpis.textContent = `Wersja nr ${wersja.id} — ${kiedy} — ${kto}`;
             const tytul = document.createElement("h2");
             tytul.textContent = wersja.title;
-            podglad.append(wpis, tytul, przygotujTrescArtykulu(wersja));
+            podglad.append(wpis, tytul, przygotujTrescArtykulu({
+                ...wersja, images: dane.images || [], images_in_content: true
+            }));
+            podglad.appendChild(przygotujKategorieArtykulu(wersja.category));
             sekcja.appendChild(podglad);
         });
     } catch (blad) {
@@ -1295,6 +1370,31 @@ async function wczytajKodZrodlowy(glowna, parametry) {
     sekcja.appendChild(pozostalePliki);
 }
 
+function dodajStronyArtykulow(miejsce, dane) {
+    if (dane.page <= 1 && !dane.has_more) return;
+    const nawigacja = document.createElement("nav");
+    nawigacja.className = "przyciski-edytora";
+    nawigacja.setAttribute("aria-label", "Strony artykułów");
+
+    function dodajLink(tekst, numer) {
+        const adres = new URL(window.location.href);
+        adres.searchParams.set("page", numer);
+        adres.searchParams.delete("usunieto");
+        adres.searchParams.delete("zatwierdzono");
+        const link = document.createElement("a");
+        link.href = adres.href;
+        link.textContent = tekst;
+        nawigacja.appendChild(link);
+    }
+
+    if (dane.page > 1) dodajLink("Poprzednia", dane.page - 1);
+    const opis = document.createElement("span");
+    opis.textContent = "Strona " + dane.page;
+    nawigacja.appendChild(opis);
+    if (dane.has_more) dodajLink("Następna", dane.page + 1);
+    miejsce.appendChild(nawigacja);
+}
+
 async function wczytajListeLubArtykul() {
     const glowna = document.querySelector("main.strona-glowna");
     if (!glowna) return;
@@ -1345,7 +1445,10 @@ async function wczytajListeLubArtykul() {
                 artykul = dane.article;
             } else {
                 const dane = await pobierzDaneArtykulow("/articles?title=" + encodeURIComponent(tytulArtykulu));
-                artykul = (dane.articles || [])[0];
+                const znaleziony = (dane.articles || [])[0];
+                if (znaleziony) {
+                    artykul = (await pobierzDaneArtykulow("/articles/" + encodeURIComponent(znaleziony.id))).article;
+                }
             }
             if (!artykul) throw new Error("Nie znaleziono opublikowanego artykułu.");
             await sprawdzenieSesji;
@@ -1357,7 +1460,9 @@ async function wczytajListeLubArtykul() {
             await sprawdzenieSesji;
             if (!zalogowanyUzytkownik) throw new Error("Zaloguj się, aby zobaczyć swoje artykuły.");
         }
-        const dane = await pobierzDaneArtykulow(moje ? "/articles/mine" : "/articles" + (fraza ? "?q=" + encodeURIComponent(fraza) : ""));
+        const zapytanie = new URLSearchParams({ page: parametry.get("page") || "1" });
+        if (fraza && !moje) zapytanie.set("q", fraza);
+        const dane = await pobierzDaneArtykulow((moje ? "/articles/mine" : "/articles") + "?" + zapytanie);
         const artykuly = dane.articles || [];
         komunikat.textContent = artykuly.length
             ? `Wyświetlono artykułów: ${artykuly.length}.`
@@ -1382,6 +1487,7 @@ async function wczytajListeLubArtykul() {
             lista.appendChild(element);
         });
         sekcja.appendChild(lista);
+        dodajStronyArtykulow(sekcja, dane);
     } catch (blad) {
         komunikat.textContent = blad instanceof TypeError
             ? "Nie udało się połączyć z backendem. Spróbuj ponownie później."
@@ -1459,6 +1565,15 @@ async function wczytajOstatnieZmiany() {
 ========================================================= */
 
 document.addEventListener("DOMContentLoaded", function () {
+    const poleKategorii = document.getElementById("kategoria-artykulu");
+    if (poleKategorii) {
+        sortujAlfabetycznie(kategorie).forEach(kategoria => {
+            const opcja = document.createElement("option");
+            opcja.value = kategoria;
+            opcja.textContent = kategoria;
+            poleKategorii.appendChild(opcja);
+        });
+    }
     zastosujUstawieniaWygladu();
     aktualizujPodglad();
     uzupelnijWyszukiwarke();
@@ -1515,10 +1630,6 @@ const kategorie = [
     "Klasyczna teoria sterowania"
 ];
 
-// Na razie kategorie nie zawierają artykułów.
-// Później dane będą pobierane z PostgreSQL przez backend.
-const artykuly = [];
-
 const parametrKategorii = new URLSearchParams(window.location.search);
 const wybranaKategoria = parametrKategorii.get("kategoria");
 
@@ -1529,6 +1640,18 @@ function sortujAlfabetycznie(elementy) {
     return [...elementy].sort((a, b) =>
         a.localeCompare(b, "pl", { sensitivity: "base" })
     );
+}
+
+function przygotujKategorieArtykulu(kategoria) {
+    const opis = document.createElement("p");
+    opis.textContent = kategoria ? "Kategoria: " : "Kategoria: Bez kategorii";
+    if (kategoria) {
+        const link = document.createElement("a");
+        link.href = "kategorie.html?kategoria=" + encodeURIComponent(kategoria);
+        link.textContent = kategoria;
+        opis.appendChild(link);
+    }
+    return opis;
 }
 
 function wyswietlKategorie() {
@@ -1551,57 +1674,45 @@ function wyswietlKategorie() {
     zawartosc.replaceChildren(lista);
 }
 
-function wyswietlArtykuly(nazwaKategorii) {
+async function wyswietlArtykuly(nazwaKategorii) {
     tytul.textContent = `Kategoria: ${nazwaKategorii}`;
+    document.title = `Kategoria: ${nazwaKategorii} — Dynamopedia`;
 
-    const naglowek = document.createElement("h2");
-    naglowek.textContent = `Strony w kategorii „${nazwaKategorii}”`;
-
+    const powrot = document.createElement("a");
+    powrot.href = "kategorie.html";
+    powrot.textContent = "Wszystkie kategorie";
     const opis = document.createElement("p");
-    opis.textContent = "Poniżej znajduje się lista artykułów przypisanych do tej kategorii.";
+    opis.setAttribute("role", "status");
+    opis.textContent = "Ładowanie artykułów…";
+    zawartosc.replaceChildren(powrot, opis);
 
-    const lista = document.createElement("ul");
-    lista.className = "lista-artykulow";
-
-    const pasujaceArtykuly = sortujAlfabetycznie(
-        artykuly.filter(artykul =>
-            artykul.kategoria === nazwaKategorii
-        )
-    );
-
-    if (pasujaceArtykuly.length === 0) {
-        const informacja = document.createElement("p");
-        informacja.className = "brak-artykulow";
-        informacja.textContent = "W tej kategorii nie ma jeszcze żadnych artykułów.";
-
-        zawartosc.replaceChildren(naglowek, opis, informacja);
-        return;
+    try {
+        const zapytanie = new URLSearchParams({
+            category: nazwaKategorii,
+            page: parametrKategorii.get("page") || "1"
+        });
+        const dane = await pobierzDaneArtykulow("/articles?" + zapytanie);
+        const artykuly = dane.articles || [];
+        opis.textContent = artykuly.length
+            ? "Opublikowane artykuły w tej kategorii, alfabetycznie."
+            : "Brak artykułów na tej stronie kategorii.";
+        const lista = document.createElement("ul");
+        lista.className = "lista-artykulow";
+        artykuly.forEach(artykul => {
+            const element = document.createElement("li");
+            const link = document.createElement("a");
+            link.href = "main_page.html?id=" + encodeURIComponent(artykul.id);
+            link.textContent = artykul.title;
+            element.appendChild(link);
+            lista.appendChild(element);
+        });
+        zawartosc.appendChild(lista);
+        dodajStronyArtykulow(zawartosc, dane);
+    } catch (blad) {
+        opis.textContent = blad instanceof TypeError
+            ? "Nie udało się połączyć z backendem. Spróbuj ponownie później."
+            : blad.message;
     }
-
-    let poprzedniaLitera = "";
-
-    pasujaceArtykuly.forEach(artykul => {
-        const pierwszaLitera = artykul.tytul.charAt(0).toLocaleUpperCase("pl");
-
-        if (pierwszaLitera !== poprzedniaLitera) {
-            const naglowekLitery = document.createElement("h3");
-            naglowekLitery.textContent = pierwszaLitera;
-            lista.appendChild(naglowekLitery);
-
-            poprzedniaLitera = pierwszaLitera;
-        }
-
-        const element = document.createElement("li");
-        const link = document.createElement("a");
-
-        link.href = `main_page.html?tytul=${encodeURIComponent(artykul.tytul)}`;
-        link.textContent = artykul.tytul;
-
-        element.appendChild(link);
-        lista.appendChild(element);
-    });
-
-    zawartosc.replaceChildren(naglowek, opis, lista);
 }
 
 if (tytul && zawartosc) {

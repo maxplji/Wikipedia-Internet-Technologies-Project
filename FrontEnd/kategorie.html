@@ -31,14 +31,6 @@
                         .then(html => {
                             document.getElementById("naglowek").innerHTML = html;
 
-                            const przyciskMenu = document.getElementById("menu-toggle");
-                            const panelMenu = document.getElementById("panel-menu");
-
-                            if (przyciskMenu && panelMenu) {
-                                przyciskMenu.addEventListener("click", function () {
-                                    panelMenu.classList.toggle("otwarte");
-                                });
-                            }
                         });
                 </script>
 
@@ -62,7 +54,7 @@
                 </div>
 
                 <section id="zawartosc-kategorii">
-                    <!-- Zawartość generowana przez kategorie.js -->
+                    <!-- Kategorie i artykuly pobiera scripts.js. -->
                 </section>
 
             </main>
