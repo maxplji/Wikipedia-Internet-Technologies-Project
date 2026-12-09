@@ -110,6 +110,7 @@ func main() {
 	{
 
 		articles.GET("", handler.GetArticles)
+		articles.GET("/random", handler.GetRandomArticle)
 		articles.GET("/mine", middlewares.JWTAuth(), handler.GetMyArticles)
 		articles.GET("/:id", handler.GetArticle)
 

@@ -1401,7 +1401,8 @@ async function wczytajListeLubArtykul() {
     const tytulArtykulu = (parametry.get("tytul") || "").trim();
     const fraza = (parametry.get("q") || "").trim();
     const moje = parametry.get("moje") === "1";
-    const odczyt = id !== null || tytulArtykulu !== "";
+    const losowa = parametry.get("losowa") === "1";
+    const odczyt = losowa || id !== null || tytulArtykulu !== "";
     const sekcja = document.createElement("section");
     sekcja.className = "sekcja-glowna";
 
@@ -1424,7 +1425,9 @@ async function wczytajListeLubArtykul() {
     try {
         if (odczyt) {
             let artykul;
-            if (id !== null) {
+            if (losowa) {
+                artykul = (await pobierzDaneArtykulow("/articles/random")).article;
+            } else if (id !== null) {
                 if (!/^[1-9]\d*$/.test(id)) throw new Error("Nieprawidłowe ID artykułu.");
                 const dane = await pobierzDaneArtykulow("/articles/" + encodeURIComponent(id));
                 artykul = dane.article;
@@ -1436,6 +1439,9 @@ async function wczytajListeLubArtykul() {
                 }
             }
             if (!artykul) throw new Error("Nie znaleziono opublikowanego artykułu.");
+            if (losowa) {
+                window.history.replaceState(null, "", "main_page.html?id=" + encodeURIComponent(artykul.id));
+            }
             await sprawdzenieSesji;
             wyswietlOdczytArtykulu(sekcja, artykul);
             return;

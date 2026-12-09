@@ -129,6 +129,29 @@ func (h *DBS) GetMyArticles(c *gin.Context) {
 	sendArticlePage(c, articles, page)
 }
 
+// GET /articles/random - losowy opublikowany artykul.
+func (h *DBS) GetRandomArticle(c *gin.Context) {
+	c.Header("Cache-Control", "no-store")
+	var article models.Article
+
+	err := h.DB.
+		Preload("Images").
+		Where("status = ?", "published").
+		Order("RANDOM()").
+		Take(&article).Error
+
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		c.JSON(http.StatusNotFound, gin.H{"error": "Brak opublikowanych artykulow"})
+		return
+	}
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Nie udalo sie wylosowac artykulu"})
+		return
+	}
+
+	c.JSON(http.StatusOK, gin.H{"article": article})
+}
+
 // GET /articles/:id
 func (h *DBS) GetArticle(c *gin.Context) {
 	id, ok := getArticleID(c)

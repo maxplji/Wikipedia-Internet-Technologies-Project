@@ -800,8 +800,9 @@ a {
 ================================================== */
 
 .zdjecie-artykulu {
+    width: fit-content;
     max-width: 100%;
-    margin: 20px;
+    margin: 20px auto;
     text-align: center;
 }
 
@@ -819,19 +820,16 @@ a {
 }
 
 .zdjecie-artykulu.polozenie-prawo {
-    float: right;
     max-width: 40%;
-    margin: 5px 0 15px 20px;
+    margin: 20px 0 20px auto;
 }
 
 .zdjecie-artykulu.polozenie-lewo {
-    float: left;
     max-width: 40%;
-    margin: 5px 20px 15px 0;
+    margin: 20px auto 20px 0;
 }
 
 .zdjecie-artykulu.polozenie-srodek {
-    clear: both;
     margin: 20px auto;
 }
 
@@ -1180,7 +1178,6 @@ body.tryb-ciemny {
 
     .zdjecie-artykulu.polozenie-prawo,
     .zdjecie-artykulu.polozenie-lewo {
-        float: none;
         max-width: 100%;
         margin: 20px auto;
     }
