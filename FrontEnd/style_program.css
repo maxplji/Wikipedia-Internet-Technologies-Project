@@ -799,6 +799,11 @@ a {
    15. ZDJĘCIA W PODGLĄDZIE ARTYKUŁU
 ================================================== */
 
+/* Zdjecie i tekst obok niego koncza sie przed kolejnym zdjeciem. */
+.sekcja-zdjecia {
+    display: flow-root;
+}
+
 .zdjecie-artykulu {
     width: fit-content;
     max-width: 100%;
@@ -820,13 +825,15 @@ a {
 }
 
 .zdjecie-artykulu.polozenie-prawo {
+    float: right;
     max-width: 40%;
-    margin: 20px 0 20px auto;
+    margin: 12px 0 20px 20px;
 }
 
 .zdjecie-artykulu.polozenie-lewo {
+    float: left;
     max-width: 40%;
-    margin: 20px auto 20px 0;
+    margin: 12px 20px 20px 0;
 }
 
 .zdjecie-artykulu.polozenie-srodek {
@@ -1178,6 +1185,7 @@ body.tryb-ciemny {
 
     .zdjecie-artykulu.polozenie-prawo,
     .zdjecie-artykulu.polozenie-lewo {
+        float: none;
         max-width: 100%;
         margin: 20px auto;
     }

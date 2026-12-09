@@ -662,11 +662,19 @@ function przygotujPodglad(tekst) {
 
     let wynik = "";
     let listaOtwarta = false;
+    let sekcjaZdjeciaOtwarta = false;
 
     function zamknijListe() {
         if (listaOtwarta) {
             wynik += "</ul>";
             listaOtwarta = false;
+        }
+    }
+
+    function zamknijSekcjeZdjecia() {
+        if (sekcjaZdjeciaOtwarta) {
+            wynik += "</div>";
+            sekcjaZdjeciaOtwarta = false;
         }
     }
 
@@ -704,12 +712,15 @@ function przygotujPodglad(tekst) {
                     ? `<figcaption>${zabezpieczHTML(obraz.podpis)}</figcaption>`
                     : "";
 
+                zamknijSekcjeZdjecia();
+                sekcjaZdjeciaOtwarta = true;
                 wynik += `
-                    <figure class="zdjecie-artykulu polozenie-${polozenie}">
-                        <img src="${zabezpieczHTML(adresZdjecia)}"
-                             alt="${opis}">
-                        ${podpis}
-                    </figure>
+                    <div class="sekcja-zdjecia">
+                        <figure class="zdjecie-artykulu polozenie-${polozenie}">
+                            <img src="${zabezpieczHTML(adresZdjecia)}"
+                                 alt="${opis}">
+                            ${podpis}
+                        </figure>
                 `;
             }
 
@@ -756,6 +767,7 @@ function przygotujPodglad(tekst) {
     });
 
     zamknijListe();
+    zamknijSekcjeZdjecia();
 
     return wynik;
 }
